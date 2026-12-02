@@ -45,5 +45,21 @@ hl.config({
   misc = {
     force_default_wallpaper = 0, -- 0/1 desliga os wallpapers mascote
     disable_hyprland_logo   = true, -- desliga o logo/garota anime aleatória
+    -- Ao focar outra janela tiled, ela ASSUME o fullscreen e a anterior
+    -- volta a tiled (em vez do default 2, que tirava o fullscreen). E o
+    -- que permite ter Firefox e terminal "fullscreen" na mesma tela.
+    on_focus_under_fullscreen = 1,
+    -- Fechar a janela fullscreen promove a proxima, em vez de deixar tudo
+    -- tiled ate apertar Super+F de novo.
+    exit_window_retains_fullscreen = 1,
+  },
+  binds = {
+    -- Super+setas cicla entre as janelas fullscreen em vez de pular de
+    -- monitor quando nao ha vizinho naquela direcao.
+    movefocus_cycles_fullscreen = true,
+    window_direction_monitor_fallback = false,
+    -- "previous" de workspace passa a ser por monitor; Super+Tab alterna
+    -- entre as duas ultimas workspaces da tela atual.
+    workspace_back_and_forth = 2,
   },
 })

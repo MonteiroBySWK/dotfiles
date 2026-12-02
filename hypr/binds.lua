@@ -26,6 +26,9 @@ hl.bind(v.mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(v.mainMod .. " + SPACE", hl.dsp.exec_cmd(v.menu))
 hl.bind(v.mainMod .. " + P", hl.dsp.window.pseudo({ action = "toggle" })) -- dwindle
 hl.bind(v.mainMod .. " + F", hl.dsp.window.fullscreen({ action = "toggle" }))
+-- Alterna claro/escuro no sistema inteiro (GTK, portal, Quickshell).
+hl.bind(v.mainMod .. " + SHIFT + D",
+  hl.dsp.exec_cmd("~/.config/theming/theme-toggle.sh toggle"))
 hl.bind(v.mainMod .. " + A", hl.dsp.exec_cmd([[grim -g "$(slurp)" - | swappy -f -]])) -- screenshot
 -- Super+R liga/desliga o QUICKSHELL (barra + popups + notificacoes).
 -- A waybar nao e tocada: continua como estiver. Matar o quickshell
@@ -52,9 +55,16 @@ end
 hl.bind(v.mainMod .. " + S", hl.dsp.workspace.toggle_special("magic"))
 hl.bind(v.mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:magic" }))
 
--- Navegar workspaces com mainMod + scroll
-hl.bind(v.mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind(v.mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
+-- Navegar workspaces com mainMod + scroll (so no monitor atual; e+/-1
+-- atravessava todos os monitores)
+hl.bind(v.mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "m+1" }))
+hl.bind(v.mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "m-1" }))
+
+-- Super+Tab: alterna entre as duas ultimas workspaces DO MONITOR ATUAL.
+-- Com on_focus_under_fullscreen=1, tambem serve para voltar do terminal
+-- fullscreen para o Firefox sem dividir a tela.
+hl.bind(v.mainMod .. " + TAB",
+  hl.dsp.focus({ workspace = "previous_per_monitor" }))
 
 -- Mover/redimensionar janelas com mainMod + LMB/RMB arrastando
 -- (bindm foi removido na 0.55 — substituído por bind com flag mouse)
