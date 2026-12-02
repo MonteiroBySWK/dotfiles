@@ -12,6 +12,9 @@ hl.on("hyprland.start", function()
   -- nao tem para quem falar e as teclas de volume nao mostram nada.
   -- A guarda evita erro se o pacote for removido depois.
   hl.exec_cmd("command -v swayosd-server >/dev/null && swayosd-server")
+  -- Tema: aplica o modo persistido (dark/light) no GTK/portal e avisa o
+  -- quickshell. Roda antes dele para o estado ja estar no disco.
+  hl.exec_cmd("~/.config/theming/theme-toggle.sh apply")
   -- quickshell com a barra e os popups no MESMO processo (PopupShell).
   -- O `popup` continua no disco como fallback; a waybar fica desativada
   -- abaixo e o config waybar/ permanece no repo para rollback.
@@ -25,8 +28,6 @@ hl.on("hyprland.start", function()
   -- swayosd-client, que continua no autostart acima.
   hl.exec_cmd("xdg-desktop-portal-hyprland")
   hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
-  hl.exec_cmd([[gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"]])
-  hl.exec_cmd([[gsettings set org.gnome.desktop.interface gtk-theme "Adwaita-dark"]])
   hl.exec_cmd("hyprctl setcursor breeze_cursors 24")
   hl.exec_cmd([[gsettings set org.gnome.desktop.interface cursor-theme 'breeze_cursors']])
   hl.exec_cmd([[gsettings set org.gnome.desktop.interface cursor-size 24]])

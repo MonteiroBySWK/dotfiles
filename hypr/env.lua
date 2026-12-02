@@ -20,6 +20,9 @@ hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 hl.env("PANGOCAIRO_BACKEND", "fontconfig")
 
 -- QT SPECIFICATIONS
-hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+-- O plugin kde le a paleta do kdeglobals, que o theme-toggle troca entre
+-- BreezeLight/BreezeDark. O qt6ct estava configurado mas o pacote nunca foi
+-- instalado, entao os apps Qt caiam no tema claro padrao.
+hl.env("QT_QPA_PLATFORMTHEME", "kde")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")

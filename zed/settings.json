@@ -16,7 +16,7 @@
   },
   "cli_default_open_behavior": "existing_window",
   "theme": {
-    "mode": "dark",
+    "mode": "system",
     "light": "One Light",
     "dark": "Ayu Dark"
   },
