@@ -1234,7 +1234,9 @@ ShellRoot {
 						radius: 10
 						// Card um nivel acima da superficie, como os tiles do
 						// Control Center. Borda azul marca o default.
-						color: "#2C2C2E"
+						// Hover do nome/% clareia um tom o card: avisa que a
+						// linha e clicavel sem inventar cor de destaque nova.
+						color: (nameArea.containsMouse || pctArea.containsMouse) ? "#3A3A3C" : "#2C2C2E"
 						border.width: 1
 						border.color: entry.default ? "#0A84FF" : "#3A3A3C"
 						// Enquanto o botao esta apertado, o numero mostra o valor
@@ -1288,6 +1290,20 @@ ShellRoot {
 									font.family: "JetBrainsMono Nerd Font"
 									font.weight: entry.default ? Font.DemiBold : Font.Normal
 									elide: Text.ElideRight
+
+									// Os MouseAreas ficam dentro do nome e do % (e nao na
+									// linha toda) para nao cobrir o icone de mudo, que tem
+									// o proprio clique, nem invadir o slider logo abaixo.
+									MouseArea {
+										id: nameArea
+										anchors.fill: parent
+										hoverEnabled: true
+										cursorShape: Qt.PointingHandCursor
+										onClicked: {
+											writeDevice.setDefault(entry.id);
+											hideTimer.restart();
+										}
+									}
 								}
 
 								Text {
@@ -1295,6 +1311,17 @@ ShellRoot {
 									color: shownMuted ? "#FF453A" : "#98989D"
 									font.pixelSize: 12
 									font.family: "JetBrainsMono Nerd Font"
+
+									MouseArea {
+										id: pctArea
+										anchors.fill: parent
+										hoverEnabled: true
+										cursorShape: Qt.PointingHandCursor
+										onClicked: {
+											writeDevice.setDefault(entry.id);
+											hideTimer.restart();
+										}
+									}
 								}
 							}
 
