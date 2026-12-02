@@ -81,10 +81,10 @@ hl.bind(v.mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 --
 -- --max-volume 120: o wpctl antigo rodava com "-l 1", ou seja, teto em
 -- 100%. Com 120 dá para passar de 100% e ainda ter popupe de feedback.
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("swayosd-client --output-volume raise --max-volume 120"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("swayosd-client --output-volume lower --max-volume 120"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("swayosd-client --output-volume mute-toggle"), { locked = true, repeating = true })
-hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("swayosd-client --input-volume mute-toggle"), { locked = true, repeating = true })
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("/home/monteiro/.config/hypr/scripts/volume.sh up"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("/home/monteiro/.config/hypr/scripts/volume.sh down"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("/home/monteiro/.config/hypr/scripts/volume.sh mute"), { locked = true, repeating = true })
+hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("/home/monteiro/.config/hypr/scripts/volume.sh mic-mute"), { locked = true, repeating = true })
 
 -- Brilho NAO foi para o swayosd: o --brightness dele usa brightnessctl,
 -- que so enxerga sysfs (o painel interno). O monitor de casa vai por DDC e

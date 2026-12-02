@@ -11,7 +11,9 @@ hl.on("hyprland.start", function()
   -- swayosd-server e o popup de volume: sem ele rodando, swayosd-client
   -- nao tem para quem falar e as teclas de volume nao mostram nada.
   -- A guarda evita erro se o pacote for removido depois.
-  hl.exec_cmd("command -v swayosd-server >/dev/null && swayosd-server")
+  -- swayosd-server via systemd: se cair, o Restart=always sobe de novo.
+  -- O volume.sh ainda tem fallback para wpctl se o servidor estiver fora.
+  hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR 2>/dev/null; systemctl --user start swayosd-server 2>/dev/null")
   -- Tema: aplica o modo persistido (dark/light) no GTK/portal e avisa o
   -- quickshell. Roda antes dele para o estado ja estar no disco.
   hl.exec_cmd("~/.config/theming/theme-toggle.sh apply")
