@@ -554,9 +554,9 @@ Scope {
 			// + linha do tema (26 do controle segmentado + 14 de espacamento).
 			return (ddcAvailable ? 104 : 48) + 40;
 		if (mode === 8)
-			// cabecalho 24 + curva 112 + bandas 136 + preamp 26 + presets 28
-			// + 4 espacos de 8 + margens 2x14.
-			return 24 + 112 + 136 + 26 + 28 + 4 * 8 + 28;
+			// cabecalho 24 + curva 190 + preamp 26 + presets 28
+			// + 3 espacos de 8 + margens 2x14.
+			return 24 + 190 + 26 + 28 + 3 * 8 + 28;
 		if (mode === 6)
 			return 96 + (bateria.perfis ? bateria.perfis.length : 3) * 52;
 		// Bluetooth: cabecalho + chave + linha de busca + dispositivos.
@@ -833,8 +833,12 @@ Scope {
 			if (Array.isArray(j.bands) && j.bands.length === 10)
 				root.eqGains = j.bands.map(b => Number(b.gain) || 0);
 		} else if (tag === "presets") {
-			if (Array.isArray(j.presets))
-				root.eqPresets = j.presets;
+			if (Array.isArray(j.presets)) {
+				// Generos na ordem do helper; "Flat" sempre por ultimo.
+				const flat = j.presets.filter(n => String(n).toLowerCase() === "flat");
+				root.eqPresets = j.presets.filter(n => String(n).toLowerCase() !== "flat")
+					.concat(flat);
+			}
 			if (typeof j.current === "string" && j.current !== "")
 				root.eqPreset = j.current;
 		}
@@ -1314,7 +1318,12 @@ Scope {
 	Timer {
 		id: hideTimer
 		interval: 5000
-		onTriggered: root.close()
+		// O equalizador (modo 8) fica aberto enquanto se ajusta de ouvido;
+		// so fecha por clique fora. Os outros modos seguem como antes.
+		onTriggered: {
+			if (root.mode !== 8)
+				root.close();
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -2382,6 +2391,35 @@ Scope {
 					Layout.preferredHeight: 24
 					spacing: 8
 
+					// voltar ao volume, na mesma posicao
+					Rectangle {
+						id: eqBackBtn
+						Layout.preferredWidth: 24
+						Layout.preferredHeight: 24
+						radius: 12
+						color: backMouse.pressed ? Theme.track
+							: backMouse.containsMouse ? Theme.surfaceHover
+							: Theme.surface
+						border.width: 1
+						border.color: Theme.border
+
+						Text {
+							anchors.centerIn: parent
+							text: ""
+							color: Theme.text
+							font.pixelSize: 11
+							font.family: "JetBrainsMono Nerd Font"
+						}
+
+						MouseArea {
+							id: backMouse
+							anchors.fill: parent
+							hoverEnabled: true
+							cursorShape: Qt.PointingHandCursor
+							onClicked: root.openVolume(root.popX)
+						}
+					}
+
 					Text {
 						text: "Equalizador"
 						color: Theme.text
@@ -2390,31 +2428,25 @@ Scope {
 						font.family: "JetBrainsMono Nerd Font"
 					}
 
+					// aviso discreto, so quando o EasyEffects esta de fato fora
 					Rectangle {
+						visible: !root.eqOnline
 						Layout.preferredWidth: 7
 						Layout.preferredHeight: 7
 						radius: 3.5
-						color: root.eqOnline ? Theme.success : Theme.warning
+						color: Theme.warning
 					}
 
 					Text {
-						text: root.eqOnline ? "EQ online" : "EQ offline"
-						color: root.eqOnline ? Theme.textSecondary : Theme.warning
+						visible: !root.eqOnline
+						text: "offline"
+						color: Theme.warning
 						font.pixelSize: 11
 						font.family: "JetBrainsMono Nerd Font"
 					}
 
 					Item {
 						Layout.fillWidth: true
-					}
-
-					Text {
-						Layout.maximumWidth: 200
-						elide: Text.ElideRight
-						text: root.eqPreset
-						color: Theme.textSecondary
-						font.pixelSize: 11
-						font.family: "JetBrainsMono Nerd Font"
 					}
 
 					// reset: zera bandas, preamp e bypass
@@ -2448,56 +2480,92 @@ Scope {
 					}
 				}
 
-				// curva: 10 bandas, frequencia em escala log (20 Hz-20 kHz),
-				// +-12 dB, interpolacao suave (Catmull-Rom -> bezier).
+				// Curva interativa: 10 pontos fixos (31 Hz-16 kHz), cada um
+				// arrastavel na vertical (-12..+12 dB). Eixo x log 20 Hz-20 kHz.
+				// x do mouse escolhe a banda mais proxima; y vira o ganho.
 				Canvas {
 					id: eqCurve
 					Layout.fillWidth: true
-					Layout.preferredHeight: 112
+					Layout.preferredHeight: 190
 					renderTarget: Canvas.Image
 
-					function xFor(f, w) {
-						return (Math.log(f) / Math.LN10 - Math.log(20) / Math.LN10) / 3 * w;
+					property int hoverIdx: -1
+					property int activeIdx: -1
+					readonly property real padT: 18
+					readonly property real padB: 18
+					readonly property real plotH: height - padT - padB
+
+					function xFor(f) {
+						return (Math.log(f) / Math.LN10 - Math.log(20) / Math.LN10) / 3 * width;
 					}
-					function yFor(g, h) {
-						return h / 2 - Math.max(-12, Math.min(12, g)) / 12 * (h / 2 - 4);
+					function yFor(g) {
+						return padT + plotH / 2 - Math.max(-12, Math.min(12, g)) / 12 * (plotH / 2);
+					}
+					function gainAt(y) {
+						const g = (padT + plotH / 2 - y) / (plotH / 2) * 12;
+						return Math.round(Math.max(-12, Math.min(12, g)) * 2) / 2;
+					}
+					function nearest(mx) {
+						let best = 0, bd = 1e9;
+						for (let i = 0; i < 10; i++) {
+							const d = Math.abs(xFor(root.eqFreqs[i]) - mx);
+							if (d < bd) { bd = d; best = i; }
+						}
+						return best;
+					}
+					function fmt(v) {
+						return (v > 0 ? "+" : "") + (v === 0 ? "0" : v.toFixed(1)) + " dB";
 					}
 
 					onPaint: {
 						const ctx = getContext("2d");
 						const w = width, h = height;
+						const top = padT, bot = padT + plotH;
 						ctx.reset();
-						ctx.font = "9px 'JetBrainsMono Nerd Font'";
 						ctx.lineWidth = 1;
+						ctx.font = "9px 'JetBrainsMono Nerd Font'";
 
-						// grade: 100 Hz, 1 kHz, 10 kHz e 0 dB
+						// grade vertical: 100 Hz, 1 kHz, 10 kHz
 						ctx.strokeStyle = Theme.divider;
-						ctx.fillStyle = Theme.textSecondary;
-						const marcas = [[100, "100"], [1000, "1k"], [10000, "10k"]];
+						const marcas = [100, 1000, 10000];
 						for (let i = 0; i < marcas.length; i++) {
-							const gx = Math.round(xFor(marcas[i][0], w)) + 0.5;
+							const gx = Math.round(xFor(marcas[i])) + 0.5;
 							ctx.beginPath();
-							ctx.moveTo(gx, 0);
-							ctx.lineTo(gx, h - 12);
+							ctx.moveTo(gx, top);
+							ctx.lineTo(gx, bot);
 							ctx.stroke();
-							ctx.fillText(marcas[i][1], gx + 3, h - 2);
 						}
-						const y0 = Math.round(yFor(0, h)) + 0.5;
+						// linha de 0 dB
+						const y0 = Math.round(yFor(0)) + 0.5;
+						ctx.strokeStyle = Theme.borderStrong;
 						ctx.beginPath();
 						ctx.moveTo(0, y0);
 						ctx.lineTo(w, y0);
 						ctx.stroke();
-						ctx.fillText("0 dB", 3, y0 - 3);
 
-						// pontos: bordas planas ate 20 Hz / 20 kHz
+						// escala dB
+						ctx.fillStyle = Theme.textSecondary;
+						ctx.fillText("+12", 2, top + 9);
+						ctx.fillText("0", 2, y0 - 3);
+						ctx.fillText("-12", 2, bot - 3);
+
+						// rotulos de frequencia, abaixo do grafico
 						const g = root.eqGains;
-						const pts = [{ x: 0, y: yFor(g[0], h) }];
+						const foco = activeIdx >= 0 ? activeIdx : hoverIdx;
+						for (let i = 0; i < 10; i++) {
+							const t = root.eqLabels[i];
+							ctx.fillStyle = i === foco ? Theme.text : Theme.textSecondary;
+							ctx.fillText(t, xFor(root.eqFreqs[i]) - ctx.measureText(t).width / 2, h - 4);
+						}
+
+						// pontos; bordas planas ate 20 Hz / 20 kHz
+						const pts = [{ x: 0, y: yFor(g[0]) }];
 						for (let i = 0; i < 10; i++)
-							pts.push({ x: xFor(root.eqFreqs[i], w), y: yFor(g[i], h) });
-						pts.push({ x: w, y: yFor(g[9], h) });
+							pts.push({ x: xFor(root.eqFreqs[i]), y: yFor(g[i]) });
+						pts.push({ x: w, y: yFor(g[9]) });
 
 						const n = pts.length;
-						function clampY(v) { return Math.max(0, Math.min(h, v)); }
+						function clampY(v) { return Math.max(top, Math.min(bot, v)); }
 						function tracar() {
 							ctx.moveTo(pts[0].x, pts[0].y);
 							for (let i = 0; i < n - 1; i++) {
@@ -2514,7 +2582,6 @@ Scope {
 
 						ctx.globalAlpha = root.eqBypass ? 0.3 : 1;
 
-						// preenchimento ate a linha de 0 dB
 						ctx.beginPath();
 						tracar();
 						ctx.lineTo(w, y0);
@@ -2523,7 +2590,6 @@ Scope {
 						ctx.fillStyle = Qt.alpha(Theme.accent, 0.18);
 						ctx.fill();
 
-						// linha
 						ctx.beginPath();
 						tracar();
 						ctx.strokeStyle = Theme.accent;
@@ -2531,12 +2597,47 @@ Scope {
 						ctx.lineJoin = "round";
 						ctx.stroke();
 
-						// pontos das bandas
-						ctx.fillStyle = Theme.accent;
-						for (let i = 1; i <= 10; i++) {
+						ctx.globalAlpha = root.eqBypass ? 0.6 : 1;
+
+						// pontos de controle
+						for (let i = 0; i < 10; i++) {
+							const p = pts[i + 1];
+							const ativo = i === activeIdx;
+							const em = ativo || i === hoverIdx;
+							if (ativo) {
+								ctx.beginPath();
+								ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
+								ctx.fillStyle = Qt.alpha(Theme.accent, 0.25);
+								ctx.fill();
+							}
 							ctx.beginPath();
-							ctx.arc(pts[i].x, pts[i].y, 2.5, 0, Math.PI * 2);
+							ctx.arc(p.x, p.y, em ? 6 : 4, 0, Math.PI * 2);
+							ctx.fillStyle = Theme.accent;
 							ctx.fill();
+							ctx.lineWidth = 2;
+							ctx.strokeStyle = Theme.background;
+							ctx.stroke();
+						}
+
+						// valor do ponto em foco
+						if (foco >= 0) {
+							const p = pts[foco + 1];
+							const t = fmt(g[foco]);
+							ctx.font = "11px 'JetBrainsMono Nerd Font'";
+							const tw = ctx.measureText(t).width + 12;
+							let bx = Math.max(2, Math.min(w - tw - 2, p.x - tw / 2));
+							let by = p.y - 30;
+							if (by < 0)
+								by = p.y + 14;
+							ctx.beginPath();
+							ctx.roundedRect(bx, by, tw, 18, 9, 9);
+							ctx.fillStyle = Theme.surface;
+							ctx.fill();
+							ctx.lineWidth = 1;
+							ctx.strokeStyle = Theme.border;
+							ctx.stroke();
+							ctx.fillStyle = Theme.text;
+							ctx.fillText(t, bx + 6, by + 13);
 						}
 					}
 
@@ -2551,33 +2652,60 @@ Scope {
 						function onModeChanged() { eqCurve.requestPaint(); }
 					}
 					onWidthChanged: requestPaint()
-				}
+					onHoverIdxChanged: requestPaint()
+					onActiveIdxChanged: requestPaint()
 
-				// 10 bandas verticais
-				RowLayout {
-					Layout.fillWidth: true
-					Layout.preferredHeight: 136
-					spacing: 0
+					MouseArea {
+						id: curveMouse
+						anchors.fill: parent
+						hoverEnabled: true
+						cursorShape: Qt.PointingHandCursor
 
-					Repeater {
-						model: 10
+						property bool ignoreRelease: false
 
-						delegate: EqBand {
-							required property int index
-							Layout.fillWidth: true
-							Layout.fillHeight: true
-							rotulo: root.eqLabels[index]
-							value: root.eqGains[index]
-							opacity: root.eqBypass ? 0.5 : 1
+						function aplicar(y) {
+							const i = eqCurve.activeIdx;
+							if (i < 0)
+								return;
+							const v = eqCurve.gainAt(y);
+							if (v !== root.eqGains[i])
+								root.eqSetBand(i, v, false);
+						}
 
-							onMoved: function (v) {
-								root.eqDragging = true;
-								root.eqSetBand(index, v, false);
-							}
-							onCommitted: function (v) {
-								root.eqDragging = false;
-								root.eqSetBand(index, v, true);
-							}
+						onPressed: function (m) {
+							ignoreRelease = false;
+							eqCurve.activeIdx = eqCurve.nearest(m.x);
+							root.eqDragging = true;
+							aplicar(m.y);
+						}
+						onPositionChanged: function (m) {
+							if (pressed && !ignoreRelease)
+								aplicar(m.y);
+							else
+								eqCurve.hoverIdx = eqCurve.nearest(m.x);
+						}
+						onExited: eqCurve.hoverIdx = -1
+						onReleased: {
+							const i = eqCurve.activeIdx;
+							if (!ignoreRelease && i >= 0)
+								root.eqSetBand(i, root.eqGains[i], true);
+							ignoreRelease = false;
+							root.eqDragging = false;
+							eqCurve.activeIdx = -1;
+						}
+						onDoubleClicked: function (m) {
+							const i = eqCurve.nearest(m.x);
+							ignoreRelease = true;
+							root.eqSetBand(i, 0, true);
+							root.eqDragging = false;
+							eqCurve.activeIdx = -1;
+						}
+						onWheel: function (w) {
+							const i = eqCurve.nearest(w.x);
+							const v = Math.max(-12, Math.min(12,
+								root.eqGains[i] + (w.angleDelta.y > 0 ? 0.5 : -0.5)));
+							eqCurve.hoverIdx = i;
+							root.eqSetBand(i, v, true);
 						}
 					}
 				}
@@ -2645,28 +2773,100 @@ Scope {
 					}
 				}
 
-				// presets
-				Item {
+				// presets: setas rolam a lista; o preset ativo e mantido visivel
+				RowLayout {
 					Layout.fillWidth: true
 					Layout.preferredHeight: 28
+					spacing: 6
 
 					Text {
-						anchors.verticalCenter: parent.verticalCenter
 						visible: root.eqPresets.length === 0
 						text: "nenhum preset"
-						color: Theme.textMuted
+						color: Theme.textSecondary
 						font.pixelSize: 12
 						font.family: "JetBrainsMono Nerd Font"
 					}
 
+					Repeater {
+						model: root.eqPresets.length > 0 ? [-1] : []
+						delegate: Rectangle {
+							id: presetPrev
+							required property int modelData
+							readonly property bool habilitado: !presetList.atXBeginning
+							Layout.preferredWidth: 26
+							Layout.preferredHeight: 26
+							radius: 13
+							opacity: habilitado ? 1 : 0.35
+							color: prevMouse.pressed && habilitado ? Theme.track
+								: prevMouse.containsMouse && habilitado ? Theme.surfaceHover
+								: Theme.surface
+							border.width: 1
+							border.color: Theme.border
+
+							Text {
+								anchors.centerIn: parent
+								text: ""
+								color: Theme.text
+								font.pixelSize: 14
+								font.family: "JetBrainsMono Nerd Font"
+							}
+							MouseArea {
+								id: prevMouse
+								anchors.fill: parent
+								hoverEnabled: true
+								cursorShape: presetPrev.habilitado ? Qt.PointingHandCursor : Qt.ArrowCursor
+								onClicked: if (presetPrev.habilitado) presetList.rolar(-1)
+							}
+						}
+					}
+
 					ListView {
-						anchors.fill: parent
+						id: presetList
+						Layout.fillWidth: true
+						Layout.fillHeight: true
 						visible: root.eqPresets.length > 0
 						orientation: ListView.Horizontal
 						spacing: 6
 						clip: true
 						model: root.eqPresets
 						boundsBehavior: Flickable.StopAtBounds
+
+						// Rola ~70% da largura visivel, dentro dos limites.
+						function rolar(dir) {
+							const min = originX;
+							const max = Math.max(min, originX + contentWidth - width);
+							const alvo = Math.max(min, Math.min(max,
+								contentX + dir * width * 0.7));
+							scrollAnim.stop();
+							scrollAnim.from = contentX;
+							scrollAnim.to = alvo;
+							scrollAnim.start();
+						}
+
+						function mostrarAtivo() {
+							const i = root.eqPresets.indexOf(root.eqPreset);
+							if (i >= 0)
+								positionViewAtIndex(i, ListView.Contain);
+						}
+
+						NumberAnimation {
+							id: scrollAnim
+							target: presetList
+							property: "contentX"
+							duration: 180
+							easing.type: Easing.OutCubic
+						}
+
+						onCountChanged: Qt.callLater(mostrarAtivo)
+						onWidthChanged: Qt.callLater(mostrarAtivo)
+						Connections {
+							target: root
+							function onEqPresetChanged() { Qt.callLater(presetList.mostrarAtivo); }
+							function onModeChanged() {
+								if (root.mode === 8)
+									Qt.callLater(presetList.mostrarAtivo);
+							}
+						}
 
 						delegate: Rectangle {
 							id: presetBtn
@@ -2699,6 +2899,39 @@ Scope {
 								hoverEnabled: true
 								cursorShape: Qt.PointingHandCursor
 								onClicked: root.eqLoadPreset(presetBtn.modelData)
+							}
+						}
+					}
+
+					Repeater {
+						model: root.eqPresets.length > 0 ? [1] : []
+						delegate: Rectangle {
+							id: presetNext
+							required property int modelData
+							readonly property bool habilitado: !presetList.atXEnd
+							Layout.preferredWidth: 26
+							Layout.preferredHeight: 26
+							radius: 13
+							opacity: habilitado ? 1 : 0.35
+							color: nextMouse.pressed && habilitado ? Theme.track
+								: nextMouse.containsMouse && habilitado ? Theme.surfaceHover
+								: Theme.surface
+							border.width: 1
+							border.color: Theme.border
+
+							Text {
+								anchors.centerIn: parent
+								text: ""
+								color: Theme.text
+								font.pixelSize: 14
+								font.family: "JetBrainsMono Nerd Font"
+							}
+							MouseArea {
+								id: nextMouse
+								anchors.fill: parent
+								hoverEnabled: true
+								cursorShape: presetNext.habilitado ? Qt.PointingHandCursor : Qt.ArrowCursor
+								onClicked: if (presetNext.habilitado) presetList.rolar(1)
 							}
 						}
 					}

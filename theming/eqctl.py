@@ -24,13 +24,14 @@ import subprocess
 import sys
 
 FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-DEFAULT_PRESET = "quickshell-eq"
+DEFAULT_PRESET = "Flat"
 STATE_DIR = os.path.expanduser("~/.local/state/eq")
 STATE_FILE = os.path.join(STATE_DIR, "state.json")
 PRESET_DIR = os.path.expanduser("~/.config/easyeffects/output")
 PRESET_TEMPLATE = os.path.expanduser(
     "~/.config/theming/easyeffects-quickshell-eq.json"
 )
+PRESETS_JSON = os.path.expanduser("~/.config/theming/eq-presets.json")
 BASE = "output:equalizer:0"
 
 
@@ -146,6 +147,68 @@ def apply_state(state):
     save_state(state)
 
 
+def preset_document(preamp, gains):
+    def bands():
+        return {
+            f"band{i}": {
+                "type": "Bell",
+                "mode": "RLC (BT)",
+                "slope": "x1",
+                "solo": False,
+                "mute": False,
+                "gain": float(g),
+                "frequency": float(f),
+                "q": 0.7,
+            }
+            for i, (f, g) in enumerate(zip(FREQS, gains))
+        }
+
+    return {
+        "input": {"plugins_order": []},
+        "output": {
+            "plugins_order": ["equalizer#0"],
+            "equalizer#0": {
+                "bypass": False,
+                "input-gain": 0.0,
+                "output-gain": float(preamp),
+                "num-bands": 10,
+                "split-channels": False,
+                "balance": 0.0,
+                "left": bands(),
+                "right": bands(),
+            },
+        },
+    }
+
+
+def ensure_presets():
+    """Cria os presets de genero no formato que o EasyEffects le.
+
+    O arquivo eq-presets.json e a fonte de verdade; cada preset vira um
+    JSON em ~/.config/easyeffects/output. Nao sobrescreve um preset que
+    ja existe (para nao apagar ajustes manuais).
+    """
+    os.makedirs(PRESET_DIR, exist_ok=True)
+    if not os.path.exists(PRESETS_JSON):
+        return
+    try:
+        with open(PRESETS_JSON, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return
+    for name, cfg in data.items():
+        path = os.path.join(PRESET_DIR, name + ".json")
+        if os.path.exists(path):
+            continue
+        gains = cfg.get("gains") or []
+        if len(gains) != len(FREQS):
+            continue
+        doc = preset_document(as_float(cfg.get("preamp")), gains)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=2)
+            f.write("\n")
+
+
 def cmd_status():
     state = load_state()
     if online():
@@ -159,6 +222,11 @@ def cmd_status():
                 band["gain"] = float(raw)
             except (TypeError, ValueError):
                 pass
+        raw = send(f"get_property:{BASE}:outputGain")
+        try:
+            state["preamp"] = float(raw)
+        except (TypeError, ValueError):
+            pass
         bypass = query_bypass()
         if bypass is not None:
             state["bypass"] = bypass
@@ -178,28 +246,38 @@ def cmd_status():
 
 def cmd_presets():
     names = []
-    # O EasyEffects guarda os presets no banco interno (db), nao
-    # necessariamente como arquivos em ~/.config/easyeffects/output.
     try:
-        out = subprocess.run(
-            ["easyeffects", "-p"], text=True, capture_output=True, timeout=3
-        ).stdout
-        names = [n.strip() for n in re.findall(r"^\s*\d+\s+(.+)$", out, re.M)]
+        with open(PRESETS_JSON, encoding="utf-8") as f:
+            names = list(json.load(f).keys())
     except Exception:
         names = []
-    if not names and os.path.isdir(PRESET_DIR):
-        names = [
-            name[:-5] for name in sorted(os.listdir(PRESET_DIR)) if name.endswith(".json")
-        ]
     print(json.dumps({"presets": names, "current": load_state()["preset"]}))
 
 
 def cmd_preset(name):
+    try:
+        with open(PRESETS_JSON, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    cfg = data.get(name)
+    if not cfg:
+        raise SystemExit("preset inexistente")
+    gains = cfg.get("gains") or []
+    if len(gains) != len(FREQS):
+        raise SystemExit("preset invalido")
     state = load_state()
     state["preset"] = name
+    state["bands"] = [
+        {"freq": f, "gain": max(-24.0, min(24.0, as_float(g)))}
+        for f, g in zip(FREQS, gains)
+    ]
+    state["preamp"] = max(-24.0, min(24.0, as_float(cfg.get("preamp"))))
+    state["bypass"] = False
+    state["dirty"] = False
     save_state(state)
-    send(f"load_preset:output:{name}")
-    print(json.dumps({"ok": online(), "preset": name}))
+    apply_state(state)
+    print(json.dumps({"ok": online(), "preset": name, "preamp": state["preamp"]}))
 
 
 def cmd_set_band(index, gain):
@@ -237,6 +315,7 @@ def cmd_reset():
         band["gain"] = 0.0
     state["preamp"] = 0.0
     state["bypass"] = False
+    state["preset"] = "Flat"
     state["dirty"] = False
     save_state(state)
     if online():
@@ -262,7 +341,6 @@ def main():
         return 2
     cmd = sys.argv[1]
     try:
-        ensure_preset()
         if cmd == "status":
             cmd_status()
         elif cmd == "presets":

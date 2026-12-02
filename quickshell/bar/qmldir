@@ -2,6 +2,5 @@ singleton Theme 1.0 Theme.qml
 BarModule 1.0 BarModule.qml
 MacSlider 1.0 MacSlider.qml
 MacSwitch 1.0 MacSwitch.qml
-EqBand 1.0 EqBand.qml
 PopupShell 1.0 PopupShell.qml
 StatBar 1.0 StatBar.qml
