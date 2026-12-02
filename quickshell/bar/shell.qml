@@ -670,6 +670,14 @@ ShellRoot {
 						delegate: Item {
 							id: trayItem
 							required property var modelData
+							// EasyEffects fica fora da bandeja: o popup do
+							// equalizador e a interface. Casa por id, titulo,
+							// tooltip ou caminho do icone. Invisivel em um Row
+							// nao ocupa espaco nem spacing, entao nao sobra buraco.
+							readonly property bool oculto: /easyeffects/i.test(
+								[modelData.id, modelData.title,
+								modelData.tooltipTitle, modelData.icon].join(" "))
+							visible: !oculto
 							width: 18
 							height: 20
 

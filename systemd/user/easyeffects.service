@@ -1,0 +1,13 @@
+[Unit]
+Description=EasyEffects (headless)
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/easyeffects --gapplication-service
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

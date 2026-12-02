@@ -133,6 +133,13 @@ def items(kind):
         if not label or label == "(null)":
             label = name
 
+        # O EasyEffects cria um sink virtual para o EQ. Nao e uma saida
+        # fisica; mostrar ele na lista so confunde (e pode virar default).
+        if kind.startswith("sink") and (
+                "easyeffects" in name.lower()
+                or "easy effects" in label.lower()):
+            continue
+
         ident = ids.get(name)
         volume = volume_wpctl(ident)
 

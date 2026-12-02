@@ -14,6 +14,8 @@ hl.on("hyprland.start", function()
   -- swayosd-server via systemd: se cair, o Restart=always sobe de novo.
   -- O volume.sh ainda tem fallback para wpctl se o servidor estiver fora.
   hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR 2>/dev/null; systemctl --user start swayosd-server 2>/dev/null")
+  -- EasyEffects headless: o popup de equalizador usa o socket dele.
+  hl.exec_cmd("systemctl --user start easyeffects 2>/dev/null")
   -- Tema: aplica o modo persistido (dark/light) no GTK/portal e avisa o
   -- quickshell. Roda antes dele para o estado ja estar no disco.
   hl.exec_cmd("~/.config/theming/theme-toggle.sh apply")

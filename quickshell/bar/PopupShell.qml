@@ -553,6 +553,10 @@ Scope {
 		if (mode === 2)
 			// + linha do tema (26 do controle segmentado + 14 de espacamento).
 			return (ddcAvailable ? 104 : 48) + 40;
+		if (mode === 8)
+			// cabecalho 24 + curva 112 + bandas 136 + preamp 26 + presets 28
+			// + 4 espacos de 8 + margens 2x14.
+			return 24 + 112 + 136 + 26 + 28 + 4 * 8 + 28;
 		if (mode === 6)
 			return 96 + (bateria.perfis ? bateria.perfis.length : 3) * 52;
 		// Bluetooth: cabecalho + chave + linha de busca + dispositivos.
@@ -752,6 +756,189 @@ Scope {
 	readonly property int maxVolume: 120
 
 	// ------------------------------------------------------------------
+	// Equalizador (helper eqctl.py, que fala com o EasyEffects)
+	// ------------------------------------------------------------------
+	readonly property string eqCtl: "/home/monteiro/.config/theming/eqctl.py"
+	readonly property var eqFreqs: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+	readonly property var eqLabels: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
+
+	property bool eqOnline: false
+	property bool eqBypass: false
+	property string eqPreset: ""
+	property real eqPreamp: 0
+	// Array novo a cada mudanca: o QML so notifica em atribuicao.
+	property var eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	property var eqPresets: []
+	// Enquanto ha arraste em andamento, o status vindo do helper nao
+	// sobrescreve o valor local.
+	property bool eqDragging: false
+
+	// Fila de escrita: um unico Process, uma chamada por vez. Itens com a
+	// mesma `key` (ex.: "b3", "pre") sao coalescidos -- so vale o ultimo.
+	property var eqQueue: []
+	property bool eqBusy: false
+	property string eqTag: ""
+	// Pendencias do debounce: { "b3": 2.5, "pre": -1 }
+	property var eqPending: ({})
+
+	function eqEnqueue(tag, key, args) {
+		const q = root.eqQueue.slice();
+		const item = { tag: tag, key: key, args: args };
+		let i = key === "" ? -1 : q.findIndex(e => e.key === key);
+		if (i >= 0)
+			q[i] = item;
+		else
+			q.push(item);
+		root.eqQueue = q;
+		root.eqPump();
+	}
+
+	function eqPump() {
+		if (root.eqBusy || root.eqQueue.length === 0)
+			return;
+		const q = root.eqQueue.slice();
+		const it = q.shift();
+		root.eqQueue = q;
+		root.eqBusy = true;
+		root.eqTag = it.tag;
+		eqProc.command = [root.eqCtl].concat(it.args);
+		eqProc.running = true;
+	}
+
+	function eqRefresh() {
+		root.eqEnqueue("status", "status", ["status"]);
+		root.eqEnqueue("presets", "presets", ["presets"]);
+	}
+
+	function eqParse(tag, text) {
+		let j;
+		try {
+			j = JSON.parse(text.trim().split("\n").pop());
+		} catch (e) {
+			return;
+		}
+		if (j === null || typeof j !== "object")
+			return;
+		if (typeof j.online === "boolean")
+			root.eqOnline = j.online;
+		if (tag === "status") {
+			if (root.eqDragging)
+				return;
+			if (typeof j.preset === "string")
+				root.eqPreset = j.preset;
+			if (typeof j.bypass === "boolean")
+				root.eqBypass = j.bypass;
+			if (typeof j.preamp === "number")
+				root.eqPreamp = j.preamp;
+			if (Array.isArray(j.bands) && j.bands.length === 10)
+				root.eqGains = j.bands.map(b => Number(b.gain) || 0);
+		} else if (tag === "presets") {
+			if (Array.isArray(j.presets))
+				root.eqPresets = j.presets;
+			if (typeof j.current === "string" && j.current !== "")
+				root.eqPreset = j.current;
+		}
+	}
+
+	function eqFlush() {
+		const p = root.eqPending;
+		root.eqPending = ({});
+		for (const k in p) {
+			if (k === "pre")
+				root.eqEnqueue("write", "pre", ["set-preamp", String(p[k])]);
+			else
+				root.eqEnqueue("write", k, ["set-band", k.substring(1), String(p[k])]);
+		}
+	}
+
+	function eqSetBand(i, v, final) {
+		const g = root.eqGains.slice();
+		g[i] = v;
+		root.eqGains = g;
+		const p = root.eqPending;
+		p["b" + i] = v;
+		root.eqPending = p;
+		hideTimer.restart();
+		if (final) {
+			eqDebounce.stop();
+			root.eqFlush();
+		} else if (!eqDebounce.running) {
+			eqDebounce.start();
+		}
+	}
+
+	function eqSetPreamp(v, final) {
+		root.eqPreamp = v;
+		const p = root.eqPending;
+		p["pre"] = v;
+		root.eqPending = p;
+		hideTimer.restart();
+		if (final) {
+			eqDebounce.stop();
+			root.eqFlush();
+		} else if (!eqDebounce.running) {
+			eqDebounce.start();
+		}
+	}
+
+	function eqSetBypass(on) {
+		root.eqBypass = on;
+		hideTimer.restart();
+		root.eqEnqueue("write", "bypass", ["bypass", on ? "on" : "off"]);
+	}
+
+	// Zera tudo na hora (curva e bandas achatam sem esperar o helper) e
+	// descarta escritas pendentes de banda/preamp, que desfariam o reset.
+	function eqReset() {
+		eqDebounce.stop();
+		root.eqPending = ({});
+		root.eqQueue = root.eqQueue.filter(e => !/^(b\d|pre)$/.test(e.key));
+		root.eqDragging = false;
+		root.eqGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+		root.eqPreamp = 0;
+		root.eqBypass = false;
+		hideTimer.restart();
+		root.eqEnqueue("write", "reset", ["reset"]);
+		root.eqEnqueue("status", "status", ["status"]);
+	}
+
+	function eqLoadPreset(name) {
+		root.eqPreset = name;
+		hideTimer.restart();
+		root.eqEnqueue("write", "", ["preset", name]);
+		// As bandas mudam com o preset: relê o estado depois.
+		root.eqEnqueue("status", "status", ["status"]);
+	}
+
+	Process {
+		id: eqProc
+		command: [root.eqCtl, "status"]
+		stdout: StdioCollector {
+			id: eqOut
+			onStreamFinished: {
+				root.eqParse(root.eqTag, eqOut.text);
+				root.eqBusy = false;
+				root.eqPump();
+			}
+		}
+		// Reserva: se o processo morreu sem fechar o stdout, a fila nao
+		// pode ficar presa.
+		onExited: {
+			if (root.eqBusy) {
+				root.eqBusy = false;
+				root.eqPump();
+			}
+		}
+	}
+
+	// Throttle de 40 ms durante o arraste (nao reinicia a cada pixel).
+	Timer {
+		id: eqDebounce
+		interval: 40
+		onTriggered: root.eqFlush()
+	}
+
+	// ------------------------------------------------------------------
 	// IPC: o waybar chama por aqui
 	// ------------------------------------------------------------------
 	IpcHandler {
@@ -785,6 +972,10 @@ Scope {
 			root.openBattery(x);
 		}
 
+		function showEqualizer(x: int): void {
+			root.openEqualizer(x);
+		}
+
 		function hide(): void {
 			root.close();
 		}
@@ -804,6 +995,13 @@ Scope {
 		root.popX = (x === undefined || x === -99999) ? -1 : x;
 		root.refreshDevices();
 		root.mode = 1;
+		hideTimer.restart();
+	}
+
+	function openEqualizer(x) {
+		root.popX = (x === undefined || x === -99999) ? -1 : x;
+		root.eqRefresh();
+		root.mode = 8;
 		hideTimer.restart();
 	}
 
@@ -993,6 +1191,9 @@ Scope {
 	function close() {
 		root.mode = 0;
 		root.dragging = false;
+		root.eqDragging = false;
+		eqDebounce.stop();
+		root.eqFlush();
 		root.resTimerOn = false;
 		btTimer.running = false;
 		root.popX = -1;
@@ -1171,7 +1372,7 @@ Scope {
 			// altura exata da caixa, e um blur que ultrapasse o item
 			// seria cortado reto -- era o "feixe" que aparecia.
 			readonly property int sombra: 34
-			readonly property int boxWidth: 340
+			readonly property int boxWidth: root.mode === 8 ? 520 : 340
 			width: boxWidth + sombra * 2
 			height: root.alturaPainel() + sombra * 2
 			// Segue o cursor quando o popup foi aberto por clique; com popX
@@ -1437,32 +1638,63 @@ Scope {
 				// Dentro do ColumnLayout do volume, e nao como irmo: o volCol
 				// tem anchors.fill, entao um Rectangle irmao ficaria por cima
 				// da lista.
-				Rectangle {
-					id: moreBtn
+				RowLayout {
 					Layout.alignment: Qt.AlignHCenter
 					Layout.topMargin: 6
-					implicitWidth: moreLabel.implicitWidth + 24
-					implicitHeight: 26
-					radius: 6
-					color: "transparent"
+					spacing: 6
 
-					Text {
-						id: moreLabel
-						anchors.centerIn: parent
-						text: "mais ajustes"
-						color: Theme.textSecondary
-						font.pixelSize: 12
-						font.family: "JetBrainsMono Nerd Font"
+					Rectangle {
+						id: moreBtn
+						implicitWidth: moreLabel.implicitWidth + 24
+						implicitHeight: 26
+						radius: 6
+						color: "transparent"
+
+						Text {
+							id: moreLabel
+							anchors.centerIn: parent
+							text: "mais ajustes"
+							color: Theme.textSecondary
+							font.pixelSize: 12
+							font.family: "JetBrainsMono Nerd Font"
+						}
+
+						MouseArea {
+							anchors.fill: parent
+							hoverEnabled: true
+							cursorShape: Qt.PointingHandCursor
+							onEntered: moreBtn.color = Theme.surface
+							onExited: moreBtn.color = "transparent"
+							onPressed: hideTimer.restart()
+							onClicked: openPavu.apply()
+						}
 					}
 
-					MouseArea {
-						anchors.fill: parent
-						hoverEnabled: true
-						cursorShape: Qt.PointingHandCursor
-						onEntered: moreBtn.color = Theme.surface
-						onExited: moreBtn.color = "transparent"
-						onPressed: hideTimer.restart()
-						onClicked: openPavu.apply()
+					// Equalizador: abre o modo 8 na mesma posicao.
+					Rectangle {
+						id: eqBtn
+						implicitWidth: 30
+						implicitHeight: 26
+						radius: 6
+						color: "transparent"
+
+						Text {
+							anchors.centerIn: parent
+							text: ""
+							color: Theme.textSecondary
+							font.pixelSize: 16
+							font.family: "JetBrainsMono Nerd Font"
+						}
+
+						MouseArea {
+							anchors.fill: parent
+							hoverEnabled: true
+							cursorShape: Qt.PointingHandCursor
+							onEntered: eqBtn.color = Theme.surface
+							onExited: eqBtn.color = "transparent"
+							onPressed: hideTimer.restart()
+							onClicked: root.openEqualizer(root.popX === -1 ? -99999 : root.popX)
+						}
 					}
 				}
 			}
@@ -2128,6 +2360,345 @@ Scope {
 										Theme.mode = seg.modelData.modo;
 									}
 								}
+							}
+						}
+					}
+				}
+			}
+
+			// ------------------------------------------------------------------
+			// Equalizador (modo 8)
+			// ------------------------------------------------------------------
+			ColumnLayout {
+				id: eqCol
+				visible: root.mode === 8
+				anchors.fill: parent
+				anchors.margins: 14
+				spacing: 8
+
+				// cabecalho: titulo, estado do EasyEffects, preset atual
+				RowLayout {
+					Layout.fillWidth: true
+					Layout.preferredHeight: 24
+					spacing: 8
+
+					Text {
+						text: "Equalizador"
+						color: Theme.text
+						font.pixelSize: 14
+						font.weight: Font.DemiBold
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					Rectangle {
+						Layout.preferredWidth: 7
+						Layout.preferredHeight: 7
+						radius: 3.5
+						color: root.eqOnline ? Theme.success : Theme.warning
+					}
+
+					Text {
+						text: root.eqOnline ? "EQ online" : "EQ offline"
+						color: root.eqOnline ? Theme.textSecondary : Theme.warning
+						font.pixelSize: 11
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					Item {
+						Layout.fillWidth: true
+					}
+
+					Text {
+						Layout.maximumWidth: 200
+						elide: Text.ElideRight
+						text: root.eqPreset
+						color: Theme.textSecondary
+						font.pixelSize: 11
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					// reset: zera bandas, preamp e bypass
+					Rectangle {
+						id: eqResetBtn
+						Layout.preferredWidth: resetLabel.implicitWidth + 22
+						Layout.preferredHeight: 24
+						radius: height / 2
+						color: resetMouse.pressed ? Theme.track
+							: resetMouse.containsMouse ? Theme.surfaceHover
+							: Theme.surface
+						border.width: 1
+						border.color: Theme.border
+
+						Text {
+							id: resetLabel
+							anchors.centerIn: parent
+							text: "  reset"
+							color: Theme.text
+							font.pixelSize: 11
+							font.family: "JetBrainsMono Nerd Font"
+						}
+
+						MouseArea {
+							id: resetMouse
+							anchors.fill: parent
+							hoverEnabled: true
+							cursorShape: Qt.PointingHandCursor
+							onClicked: root.eqReset()
+						}
+					}
+				}
+
+				// curva: 10 bandas, frequencia em escala log (20 Hz-20 kHz),
+				// +-12 dB, interpolacao suave (Catmull-Rom -> bezier).
+				Canvas {
+					id: eqCurve
+					Layout.fillWidth: true
+					Layout.preferredHeight: 112
+					renderTarget: Canvas.Image
+
+					function xFor(f, w) {
+						return (Math.log(f) / Math.LN10 - Math.log(20) / Math.LN10) / 3 * w;
+					}
+					function yFor(g, h) {
+						return h / 2 - Math.max(-12, Math.min(12, g)) / 12 * (h / 2 - 4);
+					}
+
+					onPaint: {
+						const ctx = getContext("2d");
+						const w = width, h = height;
+						ctx.reset();
+						ctx.font = "9px 'JetBrainsMono Nerd Font'";
+						ctx.lineWidth = 1;
+
+						// grade: 100 Hz, 1 kHz, 10 kHz e 0 dB
+						ctx.strokeStyle = Theme.divider;
+						ctx.fillStyle = Theme.textSecondary;
+						const marcas = [[100, "100"], [1000, "1k"], [10000, "10k"]];
+						for (let i = 0; i < marcas.length; i++) {
+							const gx = Math.round(xFor(marcas[i][0], w)) + 0.5;
+							ctx.beginPath();
+							ctx.moveTo(gx, 0);
+							ctx.lineTo(gx, h - 12);
+							ctx.stroke();
+							ctx.fillText(marcas[i][1], gx + 3, h - 2);
+						}
+						const y0 = Math.round(yFor(0, h)) + 0.5;
+						ctx.beginPath();
+						ctx.moveTo(0, y0);
+						ctx.lineTo(w, y0);
+						ctx.stroke();
+						ctx.fillText("0 dB", 3, y0 - 3);
+
+						// pontos: bordas planas ate 20 Hz / 20 kHz
+						const g = root.eqGains;
+						const pts = [{ x: 0, y: yFor(g[0], h) }];
+						for (let i = 0; i < 10; i++)
+							pts.push({ x: xFor(root.eqFreqs[i], w), y: yFor(g[i], h) });
+						pts.push({ x: w, y: yFor(g[9], h) });
+
+						const n = pts.length;
+						function clampY(v) { return Math.max(0, Math.min(h, v)); }
+						function tracar() {
+							ctx.moveTo(pts[0].x, pts[0].y);
+							for (let i = 0; i < n - 1; i++) {
+								const p0 = pts[Math.max(0, i - 1)];
+								const p1 = pts[i];
+								const p2 = pts[i + 1];
+								const p3 = pts[Math.min(n - 1, i + 2)];
+								ctx.bezierCurveTo(
+									p1.x + (p2.x - p0.x) / 6, clampY(p1.y + (p2.y - p0.y) / 6),
+									p2.x - (p3.x - p1.x) / 6, clampY(p2.y - (p3.y - p1.y) / 6),
+									p2.x, p2.y);
+							}
+						}
+
+						ctx.globalAlpha = root.eqBypass ? 0.3 : 1;
+
+						// preenchimento ate a linha de 0 dB
+						ctx.beginPath();
+						tracar();
+						ctx.lineTo(w, y0);
+						ctx.lineTo(0, y0);
+						ctx.closePath();
+						ctx.fillStyle = Qt.alpha(Theme.accent, 0.18);
+						ctx.fill();
+
+						// linha
+						ctx.beginPath();
+						tracar();
+						ctx.strokeStyle = Theme.accent;
+						ctx.lineWidth = 2;
+						ctx.lineJoin = "round";
+						ctx.stroke();
+
+						// pontos das bandas
+						ctx.fillStyle = Theme.accent;
+						for (let i = 1; i <= 10; i++) {
+							ctx.beginPath();
+							ctx.arc(pts[i].x, pts[i].y, 2.5, 0, Math.PI * 2);
+							ctx.fill();
+						}
+					}
+
+					Connections {
+						target: root
+						function onEqGainsChanged() { eqCurve.requestPaint(); }
+						function onEqBypassChanged() { eqCurve.requestPaint(); }
+						function onModeChanged() { if (root.mode === 8) eqCurve.requestPaint(); }
+					}
+					Connections {
+						target: Theme
+						function onModeChanged() { eqCurve.requestPaint(); }
+					}
+					onWidthChanged: requestPaint()
+				}
+
+				// 10 bandas verticais
+				RowLayout {
+					Layout.fillWidth: true
+					Layout.preferredHeight: 136
+					spacing: 0
+
+					Repeater {
+						model: 10
+
+						delegate: EqBand {
+							required property int index
+							Layout.fillWidth: true
+							Layout.fillHeight: true
+							rotulo: root.eqLabels[index]
+							value: root.eqGains[index]
+							opacity: root.eqBypass ? 0.5 : 1
+
+							onMoved: function (v) {
+								root.eqDragging = true;
+								root.eqSetBand(index, v, false);
+							}
+							onCommitted: function (v) {
+								root.eqDragging = false;
+								root.eqSetBand(index, v, true);
+							}
+						}
+					}
+				}
+
+				// preamp + liga/desliga
+				RowLayout {
+					Layout.fillWidth: true
+					Layout.preferredHeight: 26
+					spacing: 10
+
+					Text {
+						text: "preamp"
+						color: Theme.textSecondary
+						font.pixelSize: 12
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					MacSlider {
+						id: preSlider
+						Layout.fillWidth: true
+						from: -12
+						to: 12
+						stepSize: 0.5
+						value: root.eqPreamp
+
+						onPressedChanged: {
+							root.eqDragging = pressed;
+							hideTimer.restart();
+						}
+						onDragged: function (v) {
+							root.eqSetPreamp(v, false);
+						}
+						onCommitted: function (v) {
+							root.eqDragging = false;
+							root.eqSetPreamp(v, true);
+						}
+					}
+
+					Text {
+						Layout.preferredWidth: 52
+						text: (root.eqPreamp > 0 ? "+" : "") + root.eqPreamp.toFixed(1) + " dB"
+						color: Theme.textSecondary
+						font.pixelSize: 12
+						font.family: "JetBrainsMono Nerd Font"
+						horizontalAlignment: Text.AlignRight
+					}
+
+					Rectangle {
+						Layout.preferredWidth: 1
+						Layout.preferredHeight: 16
+						color: Theme.divider
+					}
+
+					Text {
+						text: "EQ"
+						color: Theme.textSecondary
+						font.pixelSize: 12
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					// ligado = EQ ativo (bypass desligado)
+					MacSwitch {
+						ligado: !root.eqBypass
+						onToggled: root.eqSetBypass(!root.eqBypass)
+					}
+				}
+
+				// presets
+				Item {
+					Layout.fillWidth: true
+					Layout.preferredHeight: 28
+
+					Text {
+						anchors.verticalCenter: parent.verticalCenter
+						visible: root.eqPresets.length === 0
+						text: "nenhum preset"
+						color: Theme.textMuted
+						font.pixelSize: 12
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					ListView {
+						anchors.fill: parent
+						visible: root.eqPresets.length > 0
+						orientation: ListView.Horizontal
+						spacing: 6
+						clip: true
+						model: root.eqPresets
+						boundsBehavior: Flickable.StopAtBounds
+
+						delegate: Rectangle {
+							id: presetBtn
+							required property string modelData
+							readonly property bool ativo: modelData === root.eqPreset
+
+							height: 26
+							y: 1
+							width: presetLabel.implicitWidth + 22
+							radius: height / 2
+							color: ativo ? Theme.accent
+								: presetMouse.pressed ? Theme.track
+								: presetMouse.containsMouse ? Theme.surfaceHover
+								: Theme.surface
+							border.width: ativo ? 0 : 1
+							border.color: Theme.border
+
+							Text {
+								id: presetLabel
+								anchors.centerIn: parent
+								text: presetBtn.modelData
+								color: presetBtn.ativo ? Theme.accentText : Theme.textSecondary
+								font.pixelSize: 12
+								font.family: "JetBrainsMono Nerd Font"
+							}
+
+							MouseArea {
+								id: presetMouse
+								anchors.fill: parent
+								hoverEnabled: true
+								cursorShape: Qt.PointingHandCursor
+								onClicked: root.eqLoadPreset(presetBtn.modelData)
 							}
 						}
 					}
