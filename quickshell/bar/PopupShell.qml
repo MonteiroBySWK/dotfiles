@@ -551,7 +551,8 @@ Scope {
 			return Math.max(64, 28 + sinks.length * 58
 				+ (micInUse ? 56 : 0) + 32);
 		if (mode === 2)
-			return ddcAvailable ? 104 : 48;
+			// + linha do tema (26 do controle segmentado + 14 de espacamento).
+			return (ddcAvailable ? 104 : 48) + 40;
 		if (mode === 6)
 			return 96 + (bateria.perfis ? bateria.perfis.length : 3) * 52;
 		// Bluetooth: cabecalho + chave + linha de busca + dispositivos.
@@ -1037,6 +1038,14 @@ Scope {
 	property real brightnessMax: 65535
 
 
+	// Troca de tema. A fonte da verdade e o script, que grava o estado,
+	// ajusta o GTK e chama `ipc call theme apply`; Theme.mode so segue.
+	Process {
+		id: themeToggleProc
+		property string alvo: "light"
+		command: ["/home/monteiro/.config/theming/theme-toggle.sh", alvo]
+	}
+
 	Process {
 		id: readBrightness
 		command: ["brightnessctl", "get"]
@@ -1187,7 +1196,7 @@ Scope {
 				radius: box.radius
 				blur: 26
 				offset: Qt.vector2d(0, 8)
-				color: "#99000000"
+				color: Theme.scrim
 			}
 
 			Rectangle {
@@ -1200,9 +1209,9 @@ Scope {
 			// Tokens do macOS modo escuro. Antes era a paleta Catppuccin,
 			// que nao e a do macOS. Nao escrever os codigos antigos aqui:
 			// o teste varre o arquivo procurando eles e se auto-alerta.
-			color: "#1C1C1E"
+			color: Theme.background
 			border.width: 1
-			border.color: "#3A3A3C"
+			border.color: Theme.border
 
 			// Clique dentro da caixa nao pode cair no MouseArea de
 			// "clique fora" (que fecha o painel). Fica atras dos layouts
@@ -1237,9 +1246,9 @@ Scope {
 						// Control Center. Borda azul marca o default.
 						// Hover do nome/% clareia um tom o card: avisa que a
 						// linha e clicavel sem inventar cor de destaque nova.
-						color: (nameArea.containsMouse || pctArea.containsMouse) ? "#3A3A3C" : "#2C2C2E"
+						color: (nameArea.containsMouse || pctArea.containsMouse) ? Theme.surfaceHover : Theme.surface
 						border.width: 1
-						border.color: entry.default ? "#0A84FF" : "#3A3A3C"
+						border.color: entry.default ? Theme.accent : Theme.border
 						// Enquanto o botao esta apertado, o numero mostra o valor
 						// sob o dedo. Sem isto so atualizava no onCommitted, e
 						// arrastar parecia nao mudar nada.
@@ -1272,7 +1281,7 @@ Scope {
 
 								Text {
 									text: shownMuted ? "\uf026" : "\uf028"
-									color: shownMuted ? "#FF453A" : "#98989D"
+									color: shownMuted ? Theme.danger : Theme.textSecondary
 									font.pixelSize: 13
 									font.family: "JetBrainsMono Nerd Font"
 
@@ -1286,7 +1295,7 @@ Scope {
 								Text {
 									Layout.fillWidth: true
 									text: entry.label
-									color: "#F5F5F7"
+									color: Theme.text
 									font.pixelSize: 13
 									font.family: "JetBrainsMono Nerd Font"
 									font.weight: entry.default ? Font.DemiBold : Font.Normal
@@ -1309,7 +1318,7 @@ Scope {
 
 								Text {
 									text: shownMuted ? "mudo" : Math.round(shown) + "%"
-									color: shownMuted ? "#FF453A" : "#98989D"
+									color: shownMuted ? Theme.danger : Theme.textSecondary
 									font.pixelSize: 12
 									font.family: "JetBrainsMono Nerd Font"
 
@@ -1358,7 +1367,7 @@ Scope {
 					Layout.topMargin: 6
 					Layout.bottomMargin: 6
 					visible: root.micInUse
-					color: "#3A3A3C"
+					color: Theme.divider
 				}
 
 				// Microfone: so aparece em uso, como o indicador laranja do
@@ -1375,9 +1384,9 @@ Scope {
 						Layout.fillWidth: true
 						Layout.preferredHeight: 44
 						radius: 10
-						color: "#2C2C2E"
+						color: Theme.surface
 						border.width: 1
-						border.color: "#3A3A3C"
+						border.color: Theme.border
 
 						RowLayout {
 							anchors.fill: parent
@@ -1387,7 +1396,7 @@ Scope {
 							Text {
 								Layout.preferredWidth: 18
 								text: "\uf130"
-								color: "#FF9F0A"
+								color: Theme.warning
 								font.pixelSize: 13
 								font.family: "JetBrainsMono Nerd Font"
 							}
@@ -1395,7 +1404,7 @@ Scope {
 							Text {
 								Layout.fillWidth: true
 								text: entry.label
-								color: "#F5F5F7"
+								color: Theme.text
 								font.pixelSize: 13
 								font.family: "JetBrainsMono Nerd Font"
 								elide: Text.ElideRight
@@ -1403,14 +1412,14 @@ Scope {
 
 							Text {
 								text: entry.volume + "%"
-								color: "#98989D"
+								color: Theme.textSecondary
 								font.pixelSize: 12
 								font.family: "JetBrainsMono Nerd Font"
 							}
 
 							Text {
 								text: entry.muted ? "\uf026" : "\uf130"
-								color: entry.muted ? "#FF453A" : "#98989D"
+								color: entry.muted ? Theme.danger : Theme.textSecondary
 							font.pixelSize: 13
 							font.family: "JetBrainsMono Nerd Font"
 
@@ -1441,7 +1450,7 @@ Scope {
 						id: moreLabel
 						anchors.centerIn: parent
 						text: "mais ajustes"
-						color: "#98989D"
+						color: Theme.textSecondary
 						font.pixelSize: 12
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -1450,7 +1459,7 @@ Scope {
 						anchors.fill: parent
 						hoverEnabled: true
 						cursorShape: Qt.PointingHandCursor
-						onEntered: moreBtn.color = "#2C2C2E"
+						onEntered: moreBtn.color = Theme.surface
 						onExited: moreBtn.color = "transparent"
 						onPressed: hideTimer.restart()
 						onClicked: openPavu.apply()
@@ -1477,7 +1486,7 @@ Scope {
 						text: root.notificacoes.length === 0
 							? "notificacoes"
 							: "notificacoes (" + root.notificacoes.length + ")"
-						color: "#F5F5F7"
+						color: Theme.text
 						font.pixelSize: 13
 						font.weight: Font.DemiBold
 						font.family: "JetBrainsMono Nerd Font"
@@ -1495,14 +1504,14 @@ Scope {
 							anchors.fill: parent
 							radius: 4
 							color: limparMa.containsMouse
-								? "#26FFFFFF" : "transparent"
+								? Theme.overlaySoft : "transparent"
 						}
 
 						Text {
 							id: limparLabel
 							anchors.centerIn: parent
 							text: "limpar"
-							color: "#98989D"
+							color: Theme.textSecondary
 							font.pixelSize: 11
 							font.family: "JetBrainsMono Nerd Font"
 						}
@@ -1525,14 +1534,14 @@ Scope {
 							anchors.fill: parent
 							radius: 4
 							color: fecharMa.containsMouse
-								? "#26FFFFFF" : "transparent"
+								? Theme.overlaySoft : "transparent"
 						}
 
 						Text {
 							id: fecharLabel
 							anchors.centerIn: parent
 							text: "x"
-							color: "#98989D"
+							color: Theme.textSecondary
 							font.pixelSize: 13
 							font.family: "JetBrainsMono Nerd Font"
 						}
@@ -1553,7 +1562,7 @@ Scope {
 					Layout.fillWidth: true
 					visible: root.notificacoes.length === 0
 					text: "nenhuma notificacao"
-					color: "#636366"
+					color: Theme.textMuted
 					font.pixelSize: 12
 					font.family: "JetBrainsMono Nerd Font"
 					horizontalAlignment: Text.AlignHCenter
@@ -1592,7 +1601,7 @@ Scope {
 						width: ListView.view.width
 						height: cartao.implicitHeight + 16
 						radius: 10
-						color: "#2C2C2E"
+						color: Theme.surface
 
 						ColumnLayout {
 							id: cartao
@@ -1609,7 +1618,7 @@ Scope {
 							Text {
 								Layout.fillWidth: true
 								text: cartaoNotif.appName
-								color: "#636366"
+								color: Theme.textMuted
 								font.pixelSize: 10
 								font.family: "JetBrainsMono Nerd Font"
 								elide: Text.ElideRight
@@ -1618,7 +1627,7 @@ Scope {
 							Text {
 								Layout.fillWidth: true
 								text: cartaoNotif.summary
-								color: "#F5F5F7"
+								color: Theme.text
 								font.pixelSize: 13
 								font.weight: Font.DemiBold
 								font.family: "JetBrainsMono Nerd Font"
@@ -1631,7 +1640,7 @@ Scope {
 								Layout.fillWidth: true
 								visible: cartaoNotif.body !== ""
 								text: cartaoNotif.body
-								color: "#98989D"
+								color: Theme.textSecondary
 								font.pixelSize: 11
 								font.family: "JetBrainsMono Nerd Font"
 								wrapMode: Text.WordWrap
@@ -1660,13 +1669,13 @@ Scope {
 										implicitWidth: acaoLabel.implicitWidth + 16
 										implicitHeight: 22
 										radius: 6
-										color: "#3A3A3C"
+										color: Theme.surfaceHover
 
 										Text {
 											id: acaoLabel
 											anchors.centerIn: parent
 											text: acao.modelData
-											color: "#F5F5F7"
+											color: Theme.text
 											font.pixelSize: 11
 											font.family: "JetBrainsMono Nerd Font"
 										}
@@ -1702,14 +1711,14 @@ Scope {
 						Layout.fillWidth: true
 						// Mes por extenso: "outubro de 2026".
 						text: root.meses[root.calMonth] + " de " + root.calYear
-						color: "#F5F5F7"
+						color: Theme.text
 						font.pixelSize: 14
 						font.family: "JetBrainsMono Nerd Font"
 					}
 
 					Text {
 						text: "\u2039"
-						color: "#98989D"
+						color: Theme.textSecondary
 						font.pixelSize: 17
 						font.family: "JetBrainsMono Nerd Font"
 						MouseArea {
@@ -1722,7 +1731,7 @@ Scope {
 
 					Text {
 						text: "\u203a"
-						color: "#98989D"
+						color: Theme.textSecondary
 						font.pixelSize: 17
 						font.family: "JetBrainsMono Nerd Font"
 						MouseArea {
@@ -1744,7 +1753,7 @@ Scope {
 							Layout.fillWidth: true
 							horizontalAlignment: Text.AlignHCenter
 							text: modelData
-							color: "#636366"
+							color: Theme.textMuted
 							font.pixelSize: 10
 							font.family: "JetBrainsMono Nerd Font"
 						}
@@ -1786,7 +1795,7 @@ Scope {
 							text: calCell.modelData === null ? "" : calCell.modelData
 							// Hoje: circulo azul cheio. No macOS o dia de
 							// hoje e o unico elemento com cor de destaque.
-							color: calCell.isHoje ? "#FFFFFF" : (calCell.fimDeSemana ? "#98989D" : "#F5F5F7")
+							color: calCell.isHoje ? Theme.accentText : (calCell.fimDeSemana ? Theme.textSecondary : Theme.text)
 							font.pixelSize: 12
 							font.family: "JetBrainsMono Nerd Font"
 							font.weight: calCell.isHoje ? Font.DemiBold : Font.Normal
@@ -1801,7 +1810,7 @@ Scope {
 								// filho do Text, sem isto ele pintava por cima
 								// e escondia o dia.
 								z: -1
-								color: "#0A84FF"
+								color: Theme.accent
 							}
 						}
 					}
@@ -1848,7 +1857,7 @@ Scope {
 								Text {
 									Layout.fillWidth: true
 									text: rotulo
-									color: "#F5F5F7"
+									color: Theme.text
 									font.pixelSize: 13
 									font.weight: Font.DemiBold
 									font.family: "JetBrainsMono Nerd Font"
@@ -1856,7 +1865,7 @@ Scope {
 
 								Text {
 									text: detalhe
-									color: "#636366"
+									color: Theme.textMuted
 									font.pixelSize: 11
 									font.family: "JetBrainsMono Nerd Font"
 								}
@@ -1866,7 +1875,7 @@ Scope {
 									// os dois no mesmo tempo le o olho como uma
 									// transicao so.
 									text: Math.round(valor) + sufixo
-									color: "#98989D"
+									color: Theme.textSecondary
 									font.pixelSize: 12
 									font.family: "JetBrainsMono Nerd Font"
 								}
@@ -1885,7 +1894,7 @@ Scope {
 				Rectangle {
 					Layout.fillWidth: true
 					Layout.preferredHeight: 1
-					color: "#3A3A3C"
+					color: Theme.divider
 				}
 
 				Text {
@@ -1893,7 +1902,7 @@ Scope {
 					// Chips de sensor. A barra da GPU agora mostra uso (%),
 					// entao a temperatura dela aparece aqui como as demais.
 					text: "temperaturas"
-					color: "#636366"
+					color: Theme.textMuted
 					font.pixelSize: 10
 					font.family: "JetBrainsMono Nerd Font"
 				}
@@ -1910,7 +1919,7 @@ Scope {
 							implicitWidth: tempText.implicitWidth + 14
 							implicitHeight: 22
 							radius: 6
-							color: "#2C2C2E"
+							color: Theme.surface
 
 							Text {
 								id: tempText
@@ -1918,7 +1927,7 @@ Scope {
 								// Acima de 80 o texto fica vermelho: e o ponto em
 								// que o CPU comeca a reduzir frequencia.
 								text: entry.label + " " + Math.round(entry.celsius) + "°"
-								color: entry.celsius >= 80 ? "#FF453A" : "#98989D"
+								color: entry.celsius >= 80 ? Theme.danger : Theme.textSecondary
 								font.pixelSize: 11
 								font.family: "JetBrainsMono Nerd Font"
 
@@ -1953,14 +1962,14 @@ Scope {
 					Text {
 						Layout.preferredWidth: 20
 						text: "\uf0e0"
-						color: "#F5F5F7"
+						color: Theme.text
 						font.pixelSize: 15
 						font.family: "JetBrainsMono Nerd Font"
 					}
 
 					Text {
 						text: "notebook"
-						color: "#636366"
+						color: Theme.textLabel
 						font.pixelSize: 10
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -1984,7 +1993,7 @@ Scope {
 					Text {
 						Layout.preferredWidth: 36
 						text: Math.round(root.brightness) + "%"
-						color: "#98989D"
+						color: Theme.textSecondary
 						font.pixelSize: 12
 						font.family: "JetBrainsMono Nerd Font"
 						horizontalAlignment: Text.AlignRight
@@ -2001,14 +2010,14 @@ Scope {
 					Text {
 						Layout.preferredWidth: 20
 						text: "\uf0e2"
-						color: "#F5F5F7"
+						color: Theme.text
 						font.pixelSize: 15
 						font.family: "JetBrainsMono Nerd Font"
 					}
 
 					Text {
 						text: "externo"
-						color: "#636366"
+						color: Theme.textLabel
 						font.pixelSize: 10
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -2032,10 +2041,95 @@ Scope {
 					Text {
 						Layout.preferredWidth: 36
 						text: Math.round(root.ddcBrightness) + "%"
-						color: "#98989D"
+						color: Theme.textSecondary
 						font.pixelSize: 12
 						font.family: "JetBrainsMono Nerd Font"
 						horizontalAlignment: Text.AlignRight
+					}
+				}
+
+				// Tema do sistema. A chave so mostra Theme.mode; o clique
+				// pede ao script, e o `theme apply` por IPC confirma.
+				RowLayout {
+					spacing: 10
+					Layout.fillWidth: true
+
+					Text {
+						Layout.preferredWidth: 20
+						text: ""
+						color: Theme.text
+						font.pixelSize: 15
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					Text {
+						text: "tema"
+						color: Theme.textSecondary
+						font.pixelSize: 12
+						font.family: "JetBrainsMono Nerd Font"
+					}
+
+					Item {
+						Layout.fillWidth: true
+					}
+
+					// Controle segmentado: dois botoes explicitos.
+					Rectangle {
+						id: temaSeg
+						Layout.preferredWidth: 150
+						Layout.preferredHeight: 26
+						radius: height / 2
+						color: Theme.surfaceHover
+						border.width: 1
+						border.color: Theme.border
+
+						Repeater {
+							model: [
+								{ rotulo: "escuro", modo: "dark" },
+								{ rotulo: "claro", modo: "light" }
+							]
+
+							delegate: Rectangle {
+								id: seg
+								required property var modelData
+								required property int index
+								readonly property bool ativo: Theme.mode === modelData.modo
+
+								x: 2 + index * (temaSeg.width - 4) / 2
+								y: 2
+								width: (temaSeg.width - 4) / 2
+								height: temaSeg.height - 4
+								radius: height / 2
+								color: ativo ? Theme.accent
+									: segMouse.pressed ? Theme.track
+									: segMouse.containsMouse ? Theme.border
+									: "transparent"
+
+								Text {
+									anchors.centerIn: parent
+									text: seg.modelData.rotulo
+									color: seg.ativo ? Theme.accentText : Theme.textSecondary
+									font.pixelSize: 12
+									font.weight: seg.ativo ? Font.DemiBold : Font.Normal
+									font.family: "JetBrainsMono Nerd Font"
+								}
+
+								MouseArea {
+									id: segMouse
+									anchors.fill: parent
+									hoverEnabled: true
+									cursorShape: Qt.PointingHandCursor
+									onClicked: {
+										hideTimer.restart();
+										if (Theme.mode === seg.modelData.modo)
+											return;
+										themeToggleProc.alvo = seg.modelData.modo;
+										themeToggleProc.running = true;
+										Theme.mode = seg.modelData.modo;
+									}
+								}
+							}
+						}
 					}
 				}
 			}
@@ -2066,7 +2160,7 @@ Scope {
 					Text {
 						Layout.preferredWidth: 22
 						text: root.bateria.fonte === "AC" ? "\uf1b6" : "\uf1b3"
-						color: root.bateria.fonte === "AC" ? "#34C759" : "#FF9F0A"
+						color: root.bateria.fonte === "AC" ? Theme.success : Theme.warning
 						font.pixelSize: 18
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -2083,7 +2177,7 @@ Scope {
 									: root.bateria.status === "Charging" ? " · carregando"
 									: root.bateria.status === "Discharging" ? " · na bateria"
 									: "")
-							color: "#F5F5F7"
+							color: Theme.text
 							font.pixelSize: 15
 							font.weight: Font.DemiBold
 							font.family: "JetBrainsMono Nerd Font"
@@ -2097,7 +2191,7 @@ Scope {
 							Layout.fillWidth: true
 							text: root.bateria.fonte === "AC" ? "no carregador" : "na bateria"
 								+ (root.bateria.epp ? " · epp " + root.bateria.epp : "")
-							color: "#636366"
+							color: Theme.textMuted
 							font.pixelSize: 10
 							font.family: "JetBrainsMono Nerd Font"
 							elide: Text.ElideRight
@@ -2123,9 +2217,9 @@ Scope {
 						// A linha ativa tem fundo; as outras, nao. Sem
 						// borda para ninguem: o preenchimento ja diz
 						// qual vale, e contorno seria ruido.
-						color: ativo ? "#2C2C2E" : "transparent"
+						color: ativo ? Theme.surface : "transparent"
 						border.width: ativo ? 1 : 0
-						border.color: "#48484A"
+						border.color: Theme.borderStrong
 
 						// Enquanto o TLP aplica (cerca de 1s de sudo), o
 						// painel esmaece e ignora clique: dois cliques
@@ -2165,7 +2259,7 @@ Scope {
 								Layout.preferredWidth: 16
 								text: "\uf00c"
 								visible: perfilLinha.ativo
-								color: "#34C759"
+								color: Theme.success
 								font.pixelSize: 12
 								font.family: "JetBrainsMono Nerd Font"
 							}
@@ -2177,7 +2271,7 @@ Scope {
 								Text {
 									Layout.fillWidth: true
 									text: perfilLinha.modelData.nome
-									color: perfilLinha.ativo ? "#F5F5F7" : "#98989D"
+									color: perfilLinha.ativo ? Theme.text : Theme.textSecondary
 									font.pixelSize: 13
 									font.weight: perfilLinha.ativo ? Font.DemiBold : Font.Normal
 									font.family: "JetBrainsMono Nerd Font"
@@ -2186,7 +2280,7 @@ Scope {
 								Text {
 									Layout.fillWidth: true
 									text: perfilLinha.modelData.nota
-									color: "#636366"
+									color: Theme.textMuted
 									font.pixelSize: 10
 									font.family: "JetBrainsMono Nerd Font"
 									elide: Text.ElideRight
@@ -2216,7 +2310,7 @@ Scope {
 						anchors.left: parent.left
 						anchors.verticalCenter: parent.verticalCenter
 						text: "Bluetooth"
-						color: "#F5F5F7"
+						color: Theme.text
 						font.pixelSize: 13
 						font.weight: Font.DemiBold
 						font.family: "JetBrainsMono Nerd Font"
@@ -2232,7 +2326,7 @@ Scope {
 						text: root.btPronto ? "\uf293"
 							: "\uf1b6"
 						color: root.btPronto && root.btLigado
-							? "#0A84FF" : "#636366"
+							? Theme.accent : Theme.textMuted
 						font.pixelSize: 13
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -2243,7 +2337,7 @@ Scope {
 						anchors.verticalCenter: parent.verticalCenter
 						text: !root.btPronto ? "ligando"
 							: (root.btLigado ? "ligado" : "desligado")
-						color: "#98989D"
+						color: Theme.textSecondary
 						font.pixelSize: 10
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -2267,9 +2361,9 @@ Scope {
 					height: root.btLigado ? 38 : 0
 					visible: height > 0
 					radius: 9
-					color: buscaMa.pressed ? "#2C2C2E" : "transparent"
+					color: buscaMa.pressed ? Theme.surface : "transparent"
 					border.width: 1
-					border.color: "#2A2A2C"
+					border.color: Theme.borderSubtle
 
 					Behavior on height {
 						NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
@@ -2282,7 +2376,7 @@ Scope {
 						text: root.btEscaneando
 							? "buscando..."
 							: "buscar dispositivos"
-						color: root.btEscaneando ? "#636366" : "#0A84FF"
+						color: root.btEscaneando ? Theme.textMuted : Theme.accent
 						font.pixelSize: 11
 						font.family: "JetBrainsMono Nerd Font"
 					}
@@ -2301,7 +2395,7 @@ Scope {
 					width: parent.width
 					visible: root.btPronto && !root.btLigado
 					text: "Bluetooth desligado"
-					color: "#636366"
+					color: Theme.textMuted
 					font.pixelSize: 11
 					font.family: "JetBrainsMono Nerd Font"
 				}
@@ -2313,7 +2407,7 @@ Scope {
 					text: root.btEscaneando
 						? "procurando aparelhos..."
 						: "nenhum aparelho pareado"
-					color: "#636366"
+					color: Theme.textMuted
 					font.pixelSize: 11
 					font.family: "JetBrainsMono Nerd Font"
 				}
@@ -2342,9 +2436,9 @@ Scope {
 						width: btCol.width
 						height: 50
 						radius: 9
-						color: linhaMa.pressed ? "#2C2C2E" : "transparent"
+						color: linhaMa.pressed ? Theme.surface : "transparent"
 						border.width: 1
-						border.color: ativo ? "#1E3A5F" : "#2A2A2C"
+						border.color: ativo ? Theme.borderAccent : Theme.borderSubtle
 
 						// Esmaece enquanto o BlueZ trabalha. Sem Behavior o
 						// clique parece nao ter pegado.
@@ -2356,7 +2450,7 @@ Scope {
 							anchors.leftMargin: 12
 							anchors.verticalCenter: parent.verticalCenter
 							text: "\uf293"
-							color: parent.ativo ? "#0A84FF" : "#636366"
+							color: parent.ativo ? Theme.accent : Theme.textMuted
 							font.pixelSize: 13
 							font.family: "JetBrainsMono Nerd Font"
 						}
@@ -2372,7 +2466,7 @@ Scope {
 							Text {
 								width: parent.width
 								text: disp.nome
-								color: "#F5F5F7"
+								color: Theme.text
 								font.pixelSize: 12
 								font.family: "JetBrainsMono Nerd Font"
 								elide: Text.ElideRight
@@ -2386,7 +2480,7 @@ Scope {
 									: (disp.mexendo
 										? root._btEstados[disp.estado]
 										: "toque para conectar")
-								color: disp.ativo ? "#34C759" : "#636366"
+								color: disp.ativo ? Theme.success : Theme.textMuted
 								font.pixelSize: 10
 								font.family: "JetBrainsMono Nerd Font"
 								elide: Text.ElideRight
@@ -2402,7 +2496,7 @@ Scope {
 							// nao reporta bateria. Mostrar 0% seria mentira.
 							visible: disp.bat >= 0
 							text: disp.bat + "%"
-							color: "#636366"
+							color: Theme.textMuted
 							font.pixelSize: 11
 							font.family: "JetBrainsMono Nerd Font"
 						}
@@ -2479,9 +2573,9 @@ Scope {
 						z: -1
 						anchors.fill: parent
 						radius: 12
-						color: "#1C1C1E"
+						color: Theme.background
 						border.width: 1
-						border.color: "#3A3A3C"
+						border.color: Theme.border
 					}
 
 					Column {
@@ -2498,7 +2592,7 @@ Scope {
 							width: parent.width
 							text: toastItem.appName
 							visible: text !== ""
-							color: "#636366"
+							color: Theme.textMuted
 							font.pixelSize: 10
 							font.family: "JetBrainsMono Nerd Font"
 							elide: Text.ElideRight
@@ -2507,7 +2601,7 @@ Scope {
 						Text {
 							width: parent.width
 							text: toastItem.summary
-							color: "#F5F5F7"
+							color: Theme.text
 							font.pixelSize: 13
 							font.weight: Font.DemiBold
 							font.family: "JetBrainsMono Nerd Font"
@@ -2518,7 +2612,7 @@ Scope {
 							width: parent.width
 							text: toastItem.body
 							visible: text !== ""
-							color: "#98989D"
+							color: Theme.textSecondary
 							font.pixelSize: 11
 							font.family: "JetBrainsMono Nerd Font"
 							wrapMode: Text.WordWrap

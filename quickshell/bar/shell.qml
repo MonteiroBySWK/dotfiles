@@ -43,12 +43,34 @@ ShellRoot {
 		}
 	}
 
+	IpcHandler {
+		target: "theme"
+
+		function apply(mode: string): void {
+			Theme.mode = (mode === "light" ? "light" : "dark");
+		}
+	}
+
+	// Estado inicial do tema: lido uma vez. Arquivo ausente ou
+	// qualquer valor diferente de "light" mantem o escuro.
+	Process {
+		id: themeInitProc
+		running: true
+		command: ["cat", "/home/monteiro/.local/state/theming/mode"]
+		stdout: StdioCollector {
+			id: themeInitOut
+			onStreamFinished: {
+				Theme.mode = (themeInitOut.text.trim() === "light" ? "light" : "dark");
+			}
+		}
+	}
+
 	readonly property int barMargin: 12
 	readonly property string iconFont: "JetBrainsMono Nerd Font"
 	readonly property string textFont: "Noto Sans"
-	readonly property color fg: "#FFFFFF"
-	readonly property color dim: "#B3FFFFFF"
-	readonly property color pillActive: "#33FFFFFF"
+	readonly property color fg: Theme.barText
+	readonly property color dim: Theme.barTextDim
+	readonly property color pillActive: Theme.barPillActive
 
 	// ------------------------------------------------------------------
 	// Relogio
@@ -396,12 +418,12 @@ ShellRoot {
 
 	function sysColor() {
 		if (root.sysClass === "critico")
-			return "#FF453A";
+			return Theme.danger;
 		if (root.sysClass === "atencao")
-			return "#FF9F0A";
+			return Theme.warning;
 		if (root.sysClass === "erro")
-			return "#636366";
-		return "#98989D";
+			return Theme.textMuted;
+		return Theme.textSecondary;
 	}
 
 	// ------------------------------------------------------------------
@@ -548,7 +570,7 @@ ShellRoot {
 			// contraste do texto.
 			Rectangle {
 				anchors.fill: parent
-				color: "#4D000000"
+				color: Theme.barBackground
 			}
 
 			// ---------------- esquerda: workspaces ----------------
@@ -744,16 +766,16 @@ ShellRoot {
 					onClicked: root.openPopup("battery")
 					IconText {
 						text: root.bateriaIcone(root.batPct)
-						color: root.charging ? "#34C759"
+						color: root.charging ? "Theme.success"
 							: (root.batPct >= 0 && root.batPct < 15
-								? "#FF453A" : root.fg)
+								? "Theme.danger" : root.fg)
 					}
 					BarText {
 						visible: root.batPct >= 0
 						text: root.batPct + "%"
-						color: root.charging ? "#34C759"
+						color: root.charging ? "Theme.success"
 							: (root.batPct >= 0 && root.batPct < 15
-								? "#FF453A" : root.fg)
+								? "Theme.danger" : root.fg)
 					}
 				}
 
@@ -763,7 +785,7 @@ ShellRoot {
 					IconText {
 						text: root.btText
 						color: root.btClass === "bt-off"
-							? "#66FFFFFF" : root.fg
+							? "Theme.barTextFaded" : root.fg
 					}
 				}
 
@@ -792,7 +814,7 @@ ShellRoot {
 						// Lua, e nao o texto do script: o nightlight.sh
 						// devolve o mesmo \uf185 do brilho.
 						text: "\uf186"
-						color: root.nightClass === "on" ? "#FFB454" : root.fg
+						color: root.nightClass === "on" ? "Theme.barNight" : root.fg
 					}
 				}
 
@@ -802,7 +824,7 @@ ShellRoot {
 					IconText {
 						text: root.tlpText
 						color: root.tlpClass === "switching"
-							? "#80FFFFFF" : root.fg
+							? "Theme.barTextMuted" : root.fg
 					}
 				}
 

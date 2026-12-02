@@ -46,14 +46,14 @@ Slider {
 		width: control.availableWidth
 		height: 4
 		radius: 2
-		color: "#3A3A3C"
+		color: Theme.track
 
 		// Porcao preenchida. Sem isto o Basic so pinta o trilho todo.
 		Rectangle {
 			width: control.visualPosition * parent.width
 			height: parent.height
 			radius: 2
-			color: "#F5F5F7"
+			color: Theme.sliderFill
 		}
 	}
 
@@ -63,6 +63,8 @@ Slider {
 		width: 14
 		height: 14
 		radius: 7
-		color: control.pressed ? "#E8E8ED" : "#FFFFFF"
+		color: control.pressed ? Theme.knobPressed : Theme.knob
+		border.width: Theme.dark ? 0 : 1
+		border.color: Theme.borderStrong
 	}
 }

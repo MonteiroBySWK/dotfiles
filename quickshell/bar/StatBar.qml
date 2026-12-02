@@ -24,16 +24,16 @@ Item {
 
 	readonly property color barColor: {
 		if (percent >= 90)
-			return "#FF453A";
+			return Theme.danger;
 		if (percent >= 70)
-			return "#FF9F0A";
-		return "#98989D";
+			return Theme.warning;
+		return Theme.textSecondary;
 	}
 
 	Rectangle {
 		anchors.fill: parent
 		radius: height / 2
-		color: "#3A3A3C"
+		color: Theme.track
 
 		Rectangle {
 			id: fill

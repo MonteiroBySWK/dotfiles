@@ -13,7 +13,7 @@ Item {
 
 	default property alias content: moduleRow.data
 	property bool hovered: false
-	property color hoverColor: "#26FFFFFF"
+	property color hoverColor: Theme.overlaySoft
 
 	signal clicked(var mouse)
 	signal wheeled(var wheel)

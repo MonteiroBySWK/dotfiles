@@ -30,7 +30,7 @@ Item {
 		id: trilho
 		anchors.fill: parent
 		radius: height / 2
-		color: raiz.ligado ? "#34C759" : "#3A3A3C"
+		color: raiz.ligado ? Theme.switchOn : Theme.switchOff
 
 		Behavior on color {
 			ColorAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -42,7 +42,9 @@ Item {
 		width: 18
 		height: 18
 		radius: 9
-		color: "#FFFFFF"
+		color: Theme.knob
+		border.width: Theme.dark ? 0 : 1
+		border.color: Theme.borderStrong
 
 		// Off fica em x=2, on em x=18: 38 - 18 - 2. A conta esta aqui
 		// porque escrever o numero solto e o que faz a chave "pular" quando
