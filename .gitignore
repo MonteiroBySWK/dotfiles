@@ -197,6 +197,7 @@ Thumbs.db
 !autostart/
 !docs/
 !theming/
+!wireplumber/
 !dconf/
 !tests/
 !swayosd/
