@@ -700,17 +700,17 @@ ShellRoot {
 								cursorShape: Qt.PointingHandCursor
 								acceptedButtons: Qt.LeftButton | Qt.RightButton
 								onClicked: (mouse) => {
-									const p = trayItem.mapToItem(bar, 0,
+									const p = trayItem.mapToItem(bar.contentItem, 0,
 										trayItem.height);
 									if (mouse.button === Qt.RightButton) {
 										if (modelData.hasMenu)
-											modelData.display(bar, p.x, p.y);
+											modelData.display(bar.contentItem, p.x, p.y);
 										else
 											modelData.secondaryActivate();
 										return;
 									}
 									if (modelData.onlyMenu && modelData.hasMenu)
-										modelData.display(bar, p.x, p.y);
+										modelData.display(bar.contentItem, p.x, p.y);
 									else
 										modelData.activate();
 								}
