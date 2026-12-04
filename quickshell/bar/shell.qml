@@ -1,7 +1,9 @@
 //@ pragma IconTheme breeze
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Bluetooth
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.SystemTray
@@ -76,6 +78,9 @@ ShellRoot {
 	// Relogio
 	// ------------------------------------------------------------------
 	property string clockText: root.formatNow()
+	// Stub do Nao Perturbe: o hub completo fica para a proxima rodada.
+	// Aqui o estado so esmaece o relogio e aparece no menu de contexto.
+	property bool dnd: false
 
 	function pad2(n) {
 		return (n < 10 ? "0" : "") + n;
@@ -128,6 +133,181 @@ ShellRoot {
 		id: pavuProc
 		command: ["pavucontrol"]
 		running: false
+	}
+
+	function openPavucontrol() {
+		if (!pavuProc.running)
+			pavuProc.running = true;
+	}
+
+	function toggleMute() {
+		if (root.sink && root.sink.audio)
+			root.sink.audio.muted = !root.sink.audio.muted;
+	}
+
+	// Perfil de energia pelo mesmo script do TLP que a waybar usa. O
+	// script cicla performance -> balanced -> power-saver e espera a
+	// aplicacao antes de sair; por isso o refresh do status no onExited.
+	Process {
+		id: tlpToggleProc
+		command: ["/home/monteiro/.config/waybar/scripts/tlp.sh", "toggle"]
+		running: false
+		onExited: {
+			tlpProc.running = false;
+			tlpProc.running = true;
+		}
+	}
+
+	function toggleTlp() {
+		if (!tlpToggleProc.running)
+			tlpToggleProc.running = true;
+	}
+
+	// bluetoothctl e o que existe instalado (blueman-manager nao esta).
+	// Abre no kitty, o mesmo terminal usado pelo nmtui.
+	Process {
+		id: btctlProc
+		command: ["kitty", "-e", "bluetoothctl"]
+		running: false
+	}
+
+	function openBtctl() {
+		if (!btctlProc.running)
+			btctlProc.running = true;
+	}
+
+	function toggleBluetooth() {
+		const ad = Bluetooth.defaultAdapter;
+		if (ad)
+			ad.enabled = !ad.enabled;
+	}
+
+	function toggleNightlight() {
+		nightToggle.running = false;
+		nightToggle.running = true;
+	}
+
+	function toggleDnd() {
+		root.dnd = !root.dnd;
+	}
+
+	// ------------------------------------------------------------------
+	// Texto para os detalhes (Option/Alt e menus de contexto)
+	// ------------------------------------------------------------------
+	function formatDuration(seconds) {
+		if (!seconds || seconds <= 0 || !isFinite(seconds))
+			return "—";
+		const min = Math.round(seconds / 60);
+		if (min < 60)
+			return min + " min";
+		return Math.floor(min / 60) + "h " + (min % 60) + "min";
+	}
+
+	function sinkLabel() {
+		const s = root.sink;
+		if (!s)
+			return "—";
+		return s.description || s.nickname || s.name || "—";
+	}
+
+	function sourceLabel() {
+		const s = Pipewire.defaultAudioSource;
+		if (!s)
+			return "—";
+		return s.description || s.nickname || s.name || "—";
+	}
+
+	function detailAudio() {
+		return [
+			["Saída", root.sinkLabel()],
+			["Entrada", root.sourceLabel()],
+			["Volume", root.muted ? "mudo" : root.volumePct + "%"]
+		];
+	}
+
+	function detailBattery() {
+		const b = root.bat;
+		if (!b)
+			return [["Bateria", "não detectada"]];
+		const rows = [["Carga", root.batPct + "%"]];
+		if (b.energy > 0) {
+			let e = b.energy.toFixed(1) + " Wh";
+			if (b.energyCapacity > 0)
+				e += " / " + b.energyCapacity.toFixed(1) + " Wh";
+			rows.push(["Energia", e]);
+		}
+		if (b.changeRate)
+			rows.push(["Taxa", b.changeRate.toFixed(1) + " W"]);
+		rows.push([root.charging ? "Até cheia" : "Restante",
+			root.formatDuration(root.charging ? b.timeToFull : b.timeToEmpty)]);
+		if (b.healthSupported && b.healthPercentage > 0)
+			rows.push(["Saúde", Math.round(b.healthPercentage) + "%"]);
+		return rows;
+	}
+
+	function detailBluetooth() {
+		const ad = Bluetooth.defaultAdapter;
+		const rows = [["Adaptador", ad
+			? (ad.enabled ? "ligado" : "desligado") : "indisponível"]];
+		const ds = Bluetooth.devices.values.filter(d => d.connected);
+		rows.push(["Conectados", ds.length
+			? ds.map(d => d.name || d.deviceName || d.address).join(", ")
+			: "nenhum"]);
+		return rows;
+	}
+
+	function detailSysinfo() {
+		const t = root.sysTooltip;
+		if (!t)
+			return [["Recursos", "sem leitura"]];
+		return t.split(/\r|\n/).filter(l => l.trim() !== "")
+			.map(l => [l, ""]);
+	}
+
+	function detailNetwork() {
+		return [
+			["Conexão", root.netLabel || "—"],
+			["Tipo", root.netKind === "wifi" ? "Wi-Fi"
+				: (root.netKind === "eth" ? "Ethernet" : "—")]
+		];
+	}
+
+	function detailBrightness() {
+		return [["Brilho", root.brightPct >= 0
+			? root.brightPct + "%" : "—"]];
+	}
+
+	function detailNightlight() {
+		return [["Night light", root.nightClass === "on"
+			? "ligado" : "desligado"]];
+	}
+
+	function detailTlp() {
+		const t = root.tlpTooltip;
+		if (!t)
+			return [["Perfil", root.tlpText || "—"]];
+		return t.split(/\r|\n/).filter(l => l.trim() !== "").map(l => {
+			const i = l.indexOf(":");
+			return i > 0 ? [l.slice(0, i), l.slice(i + 1).trim()] : [l, ""];
+		});
+	}
+
+	readonly property var _diasSemana: ["domingo", "segunda-feira",
+		"terça-feira", "quarta-feira", "quinta-feira", "sexta-feira",
+		"sábado"]
+	readonly property var _mesesAno: ["janeiro", "fevereiro", "março",
+		"abril", "maio", "junho", "julho", "agosto", "setembro",
+		"outubro", "novembro", "dezembro"]
+
+	function detailClock() {
+		const d = new Date();
+		return [
+			["Data", root._diasSemana[d.getDay()] + ", " + d.getDate()
+				+ " de " + root._mesesAno[d.getMonth()] + " de "
+				+ d.getFullYear()],
+			["Hora", root.pad2(d.getHours()) + ":" + root.pad2(d.getMinutes())],
+			["Não Perturbe", root.dnd ? "ativado" : "desativado"]
+		];
 	}
 
 	// ------------------------------------------------------------------
@@ -330,6 +510,7 @@ ShellRoot {
 	// ------------------------------------------------------------------
 	property string tlpText: ""
 	property string tlpClass: ""
+	property string tlpTooltip: ""
 
 	Process {
 		id: tlpProc
@@ -342,6 +523,7 @@ ShellRoot {
 					const d = JSON.parse(text);
 					root.tlpText = d.text || "";
 					root.tlpClass = d.class || "";
+					root.tlpTooltip = d.tooltip || "";
 				} catch (e) {
 				}
 			}
@@ -398,6 +580,7 @@ ShellRoot {
 	// ------------------------------------------------------------------
 	property string sysText: ""
 	property string sysClass: "normal"
+	property string sysTooltip: ""
 
 	Process {
 		id: sysProc
@@ -410,6 +593,7 @@ ShellRoot {
 					const d = JSON.parse(line);
 					root.sysText = d.text || "";
 					root.sysClass = d.class || "normal";
+					root.sysTooltip = d.tooltip || "";
 				} catch (e) {
 				}
 			}
@@ -565,6 +749,455 @@ ShellRoot {
 			// Auto reserva a zona exclusiva a partir da altura implicita
 			exclusionMode: ExclusionMode.Auto
 
+			// ------------------------------------------------------------------
+			// Overflow do cluster direito (estado local desta janela)
+			// ------------------------------------------------------------------
+			// `hidden` guarda as chaves escondidas ("brightness", "tray2",
+			// ...). `trayShown` e derivado dele. Cada monitor tem o seu,
+			// porque a largura disponivel e a da tela dele.
+			property var hidden: ({})
+			property bool chevronShown: false
+
+			// Menu (chevron ou contexto). Uma janela por monitor.
+			property bool menuOpen: false
+			property bool detailOpen: false
+			property string menuTitle: ""
+			property var menuItems: []
+			property bool menuWide: false
+			property real menuX: 0
+
+			// Itens da bandeja sem o EasyEffects, na ordem do modelo.
+			readonly property var trayEntries: {
+				const out = [];
+				const vals = SystemTray.items.values || [];
+				for (let i = 0; i < vals.length; i++) {
+					const it = vals[i];
+					if (!it)
+						continue;
+					if (/easyeffects/i.test([it.id, it.title,
+							it.tooltipTitle, it.icon].join(" ")))
+						continue;
+					out.push(it);
+				}
+				return out;
+			}
+
+			readonly property int trayShown: {
+				let n = bar.trayEntries.length;
+				for (let i = 0; i < bar.trayEntries.length; i++) {
+					if (bar.hidden["tray" + i])
+						n--;
+				}
+				return n;
+			}
+
+			// Ordem visual dos modulos que podem ser escondidos. O relogio
+			// nunca entra: ele e o ultimo a sair.
+			readonly property var moduleUnits: [
+				{ key: "network", item: netModule },
+				{ key: "volume", item: volumeModule },
+				{ key: "brightness", item: brightnessModule },
+				{ key: "battery", item: batteryModule },
+				{ key: "bluetooth", item: bluetoothModule },
+				{ key: "notifications", item: notificationsModule },
+				{ key: "sysinfo", item: sysinfoModule },
+				{ key: "nightlight", item: nightlightModule },
+				{ key: "tlp", item: tlpModule }
+			]
+
+			readonly property real titleWanted: Math.min(
+				titleRow.implicitWidth, 620)
+			// O titulo nunca reserva o espaco do relogio; se o cluster
+			// minimo nao couber, o titulo encolhe (titleBox.width).
+			readonly property real titleReserve: Math.min(bar.titleWanted,
+				Math.max(0, bar.width - wsRow.width
+					- 2 * root.barMargin - 16
+					- clockModule.implicitWidth))
+			readonly property real baseNoChevron: bar.width - wsRow.width
+				- bar.titleReserve - 2 * root.barMargin - 16
+			readonly property real chevronReserve: chevron.implicitWidth
+				+ rightRow.spacing
+
+			function cloneMap(m) {
+				const o = {};
+				for (const k in m) {
+					if (m[k])
+						o[k] = true;
+				}
+				return o;
+			}
+
+			function normalizedHidden() {
+				const known = {};
+				for (let i = 0; i < bar.moduleUnits.length; i++)
+					known[bar.moduleUnits[i].key] = true;
+				const o = {};
+				for (const k in bar.hidden) {
+					if (!bar.hidden[k])
+						continue;
+					if (k.indexOf("tray") === 0) {
+						const n = parseInt(k.slice(4));
+						if (!isNaN(n) && n < bar.trayEntries.length)
+							o[k] = true;
+					} else if (known[k]) {
+						o[k] = true;
+					}
+				}
+				return o;
+			}
+
+			function hasHidden(m) {
+				for (const k in m) {
+					if (m[k])
+						return true;
+				}
+				return false;
+			}
+
+			function trayCount(h) {
+				let n = bar.trayEntries.length;
+				for (let i = 0; i < bar.trayEntries.length; i++) {
+					if (h["tray" + i])
+						n--;
+				}
+				return n;
+			}
+
+			function clusterWidth(h, withChevron) {
+				const widths = [];
+				if (withChevron)
+					widths.push(chevron.implicitWidth);
+				const tc = bar.trayCount(h);
+				if (tc > 0)
+					widths.push(tc * 18 + (tc - 1) * trayRow.spacing);
+				for (let i = 0; i < bar.moduleUnits.length; i++) {
+					const u = bar.moduleUnits[i];
+					if (!h[u.key] && u.item)
+						widths.push(u.item.implicitWidth);
+				}
+				// O relogio nunca some, mas ocupa largura como qualquer
+				// outro filho do Row.
+				widths.push(clockModule.implicitWidth);
+				let w = 0;
+				for (let i = 0; i < widths.length; i++) {
+					if (i > 0)
+						w += rightRow.spacing;
+					w += widths[i];
+				}
+				return w;
+			}
+
+			// Prioridade (o ultimo e o primeiro a sair): clock > rede >
+			// bateria > volume > bluetooth > notificacoes > tray >
+			// sysinfo > nightlight > TLP > brilho. Dentro da bandeja, os
+			// itens saem do fim para o comeco.
+			function hideSequence() {
+				const seq = ["brightness", "tlp", "nightlight", "sysinfo"];
+				for (let i = bar.trayEntries.length - 1; i >= 0; i--)
+					seq.push("tray" + i);
+				seq.push("notifications", "bluetooth", "volume",
+					"battery", "network");
+				return seq;
+			}
+
+			function recomputeOverflow() {
+				if (!bar.visible || bar.width <= 0)
+					return;
+				const base = bar.baseNoChevron;
+				const baseChev = base - bar.chevronReserve;
+				const allW = bar.clusterWidth({}, false);
+				const current = bar.normalizedHidden();
+				const any = bar.hasHidden(current);
+
+				if (!any) {
+					if (allW <= base) {
+						bar.chevronShown = false;
+						return;
+					}
+					bar.chevronShown = true;
+				} else {
+					// 8px de folga: so volta tudo quando sobra espaco de
+					// verdade, para nao piscar na borda.
+					if (allW <= base - 8) {
+						bar.hidden = ({});
+						bar.chevronShown = false;
+						return;
+					}
+					bar.chevronShown = true;
+				}
+
+				let h = bar.cloneMap(current);
+				const seq = bar.hideSequence();
+				let w = bar.clusterWidth(h, true);
+				for (let i = 0; i < seq.length && w > baseChev; i++) {
+					const key = seq[i];
+					if (h[key])
+						continue;
+					h[key] = true;
+					w = bar.clusterWidth(h, true);
+				}
+
+				// Restaura da maior prioridade para a menor, um por vez,
+				// exigindo os mesmos 8px de folga.
+				for (let i = seq.length - 1; i >= 0; i--) {
+					const key = seq[i];
+					if (!h[key])
+						continue;
+					const test = bar.cloneMap(h);
+					delete test[key];
+					const still = bar.hasHidden(test);
+					const tw = bar.clusterWidth(test, still);
+					const limit = (still ? baseChev : base) - 8;
+					if (tw <= limit)
+						h = test;
+				}
+
+				bar.hidden = h;
+				bar.chevronShown = bar.hasHidden(h);
+			}
+
+			function scheduleRecompute() {
+				if (!recomputeTimer.running)
+					recomputeTimer.start();
+			}
+
+			// ------------------------------------------------------------------
+			// Menu: contexto e detalhe (Option/Alt)
+			// ------------------------------------------------------------------
+			function closeMenu() {
+				bar.menuOpen = false;
+				bar.detailOpen = false;
+				detailTimer.stop();
+			}
+
+			function showContext(anchorItem, items, title) {
+				const p = anchorItem.mapToItem(bar.contentItem, 0, 0);
+				detailTimer.stop();
+				bar.menuX = p.x;
+				bar.menuTitle = title || "";
+				bar.menuItems = items;
+				bar.menuWide = false;
+				bar.detailOpen = false;
+				bar.menuOpen = true;
+			}
+
+			function showDetail(anchorItem, title, rows) {
+				const p = anchorItem.mapToItem(bar.contentItem, 0, 0);
+				bar.menuX = p.x;
+				bar.menuTitle = title || "";
+				bar.menuItems = rows.map(r => ({
+					label: r[0],
+					value: r[1]
+				}));
+				bar.menuWide = true;
+				bar.menuOpen = false;
+				bar.detailOpen = true;
+				detailTimer.restart();
+			}
+
+			function volumeMenu() {
+				bar.showContext(volumeModule, [
+					{ label: "Abrir pavucontrol",
+						action: () => root.openPavucontrol() },
+					{ label: root.muted ? "Desmutar" : "Mudo",
+						action: () => root.toggleMute() }
+				], "Volume");
+			}
+
+			function batteryMenu() {
+				bar.showContext(batteryModule, [
+					{ label: "Abrir detalhes da bateria",
+						action: () => root.openPopup("battery") },
+					{ label: "Alternar perfil de energia",
+						action: () => root.toggleTlp() }
+				], "Bateria");
+			}
+
+			function bluetoothMenu() {
+				const ad = Bluetooth.defaultAdapter;
+				bar.showContext(bluetoothModule, [
+					{ label: "Abrir bluetoothctl",
+						action: () => root.openBtctl() },
+					{ label: ad && ad.enabled
+							? "Desligar Bluetooth" : "Ligar Bluetooth",
+						action: () => root.toggleBluetooth() }
+				], "Bluetooth");
+			}
+
+			function clockMenu() {
+				bar.showContext(clockModule, [
+					{ label: "Abrir calendário",
+						action: () => root.openPopup("calendar") },
+					{ label: root.dnd
+							? "Desativar Não Perturbe"
+							: "Ativar Não Perturbe",
+						action: () => root.toggleDnd() }
+				], "Relógio");
+			}
+
+			function networkMenu() {
+				bar.showContext(netModule, [
+					{ label: "Abrir nmtui",
+						action: () => root.openNmtui() },
+					{ label: "Detalhes da conexão",
+						action: () => bar.showDetail(netModule,
+							"Rede", root.detailNetwork()) }
+				], "Rede");
+			}
+
+			function notificationsMenu() {
+				bar.showContext(notificationsModule, [
+					{ label: "Limpar notificações",
+						action: () => popupShell.limparNotificacoes() },
+					{ label: root.dnd
+							? "Desativar Não Perturbe"
+							: "Ativar Não Perturbe",
+						action: () => root.toggleDnd() }
+				], "Notificações");
+			}
+
+			function tlpMenu() {
+				bar.showContext(tlpModule, [
+					{ label: "Alternar perfil de energia",
+						action: () => root.toggleTlp() },
+					{ label: "Abrir detalhes da bateria",
+						action: () => root.openPopup("battery") }
+				], "Energia");
+			}
+
+			function brightnessMenu() {
+				bar.showContext(brightnessModule, [
+					{ label: "Abrir controle de brilho",
+						action: () => root.openPopup("brightness") },
+					{ label: "Detalhes",
+						action: () => bar.showDetail(brightnessModule,
+							"Brilho", root.detailBrightness()) }
+				], "Brilho");
+			}
+
+			function nightlightMenu() {
+				bar.showContext(nightlightModule, [
+					{ label: root.nightClass === "on"
+							? "Desligar night light"
+							: "Ligar night light",
+						action: () => root.toggleNightlight() },
+					{ label: "Detalhes",
+						action: () => bar.showDetail(nightlightModule,
+							"Night light", root.detailNightlight()) }
+				], "Night light");
+			}
+
+			function sysinfoMenu() {
+				bar.showContext(sysinfoModule, [
+					{ label: "Abrir recursos",
+						action: () => root.openPopup("resources") },
+					{ label: "Detalhes",
+						action: () => bar.showDetail(sysinfoModule,
+							"Recursos", root.detailSysinfo()) }
+				], "Recursos");
+			}
+
+			function trayRank(item) {
+				const arr = bar.trayEntries;
+				for (let i = 0; i < arr.length; i++) {
+					if (arr[i] === item)
+						return i;
+					if (item && arr[i].id !== undefined
+							&& arr[i].id === item.id)
+						return i;
+				}
+				return -1;
+			}
+
+			function activateTray(it) {
+				if (!it)
+					return;
+				if (it.onlyMenu && it.hasMenu) {
+					const p = chevron.mapToItem(bar.contentItem, 0, 0);
+					it.display(bar.contentItem, p.x, root.barHeight);
+				} else {
+					it.activate();
+				}
+			}
+
+			function overflowItems() {
+				const out = [];
+				for (let i = bar.trayShown; i < bar.trayEntries.length; i++) {
+					const it = bar.trayEntries[i];
+					out.push({
+						image: it.icon || "",
+						label: it.title || it.tooltipTitle || it.id || "Item",
+						action: () => bar.activateTray(it)
+					});
+				}
+				function addHidden(key, glyph, label, action) {
+					if (bar.hidden[key])
+						out.push({ glyph: glyph, label: label,
+							action: action });
+				}
+				addHidden("network", root.netKind === "wifi" ? "\uf1eb"
+					: (root.netKind === "eth" ? "\uf6ff" : "⚠"),
+					"Rede", () => root.openNmtui());
+				addHidden("volume", root.volumeIcon(), "Volume",
+					() => root.openPopup("volume"));
+				addHidden("brightness", root.brightIcon(), "Brilho",
+					() => root.openPopup("brightness"));
+				addHidden("battery", root.bateriaIcone(root.batPct),
+					"Bateria", () => root.openPopup("battery"));
+				addHidden("bluetooth", root.btText, "Bluetooth",
+					() => root.openPopup("bluetooth"));
+				addHidden("notifications", "\ueaa2", "Notificações",
+					() => root.openPopup("notification"));
+				addHidden("sysinfo", root.sysText, "Recursos",
+					() => root.openPopup("resources"));
+				addHidden("nightlight", "\uf186", "Night light",
+					() => root.toggleNightlight());
+				addHidden("tlp", root.tlpText, "Perfil de energia",
+					() => root.openPopup("battery"));
+				return out;
+			}
+
+			function openOverflowMenu() {
+				const items = bar.overflowItems();
+				if (items.length === 0)
+					return;
+				const p = chevron.mapToItem(bar.contentItem, 0, 0);
+				bar.menuX = p.x;
+				bar.menuTitle = "Itens ocultos";
+				bar.menuItems = items;
+				bar.menuWide = false;
+				bar.detailOpen = false;
+				bar.menuOpen = true;
+			}
+
+			function toggleOverflowMenu() {
+				if (bar.menuOpen && bar.menuTitle === "Itens ocultos")
+					bar.closeMenu();
+				else
+					bar.openOverflowMenu();
+			}
+
+			Timer {
+				id: recomputeTimer
+				interval: 40
+				onTriggered: bar.recomputeOverflow()
+			}
+
+			Timer {
+				id: detailTimer
+				interval: 6000
+				onTriggered: bar.closeMenu()
+			}
+
+			Component.onCompleted: bar.scheduleRecompute()
+			onWidthChanged: bar.scheduleRecompute()
+			onVisibleChanged: {
+				if (visible)
+					bar.scheduleRecompute();
+				else
+					bar.closeMenu();
+			}
+
 			// Cinza translucido de 30%, o mesmo rgba(0,0,0,0.3) da
 			// waybar: mantem o papel de parede visivel e segura o
 			// contraste do texto.
@@ -575,10 +1208,12 @@ ShellRoot {
 
 			// ---------------- esquerda: workspaces ----------------
 			Row {
+				id: wsRow
 				anchors.left: parent.left
 				anchors.leftMargin: root.barMargin
 				anchors.verticalCenter: parent.verticalCenter
 				spacing: 4
+				onWidthChanged: bar.scheduleRecompute()
 
 				Repeater {
 					model: Hyprland.workspaces
@@ -620,7 +1255,12 @@ ShellRoot {
 			Item {
 				id: titleBox
 				anchors.centerIn: parent
-				width: Math.min(titleRow.implicitWidth, 620)
+				// O titulo cede espaco para os dois clusters. O maior lado
+				// manda: com o titulo centrado, e o que garante que ele nao
+				// invada nem a esquerda nem a direita.
+				width: Math.min(titleRow.implicitWidth, 620, Math.max(0,
+					bar.width - 2 * Math.max(wsRow.width, rightRow.width)
+					- 2 * root.barMargin - 16))
 				height: 20
 				clip: true
 
@@ -628,6 +1268,7 @@ ShellRoot {
 					id: titleRow
 					anchors.verticalCenter: parent.verticalCenter
 					spacing: 6
+					onImplicitWidthChanged: bar.scheduleRecompute()
 
 					Image {
 						id: titleIcon
@@ -643,7 +1284,10 @@ ShellRoot {
 
 					Text {
 						id: titleText
-						width: Math.min(implicitWidth, 600)
+						width: Math.min(implicitWidth, 600,
+							Math.max(0, titleBox.width
+								- (titleIcon.visible
+									? titleIcon.width + titleRow.spacing : 0)))
 						text: root.activeTitle
 						color: root.fg
 						font.family: root.textFont
@@ -654,18 +1298,40 @@ ShellRoot {
 			}
 
 			// ---------------- direita ----------------
+			// O cluster direito nunca perde item em silencio: o que nao
+			// cabe vira linha do menu do chevron. O estado (hidden,
+			// trayShown) e local desta janela, entao cada monitor decide
+			// pelo proprio width -- nada de singleton global.
 			Row {
+				id: rightRow
 				anchors.right: parent.right
 				anchors.rightMargin: root.barMargin
 				anchors.verticalCenter: parent.verticalCenter
 				spacing: 8
 
+				// chevron do overflow, na borda esquerda do cluster
+				BarModule {
+					id: chevron
+					visible: bar.chevronShown
+					onClicked: bar.toggleOverflowMenu()
+					Text {
+						text: "»"
+						color: root.fg
+						font.family: root.textFont
+						font.pixelSize: 16
+						verticalAlignment: Text.AlignVCenter
+					}
+				}
+
 				// tray (16pt por icone, como a HIG)
 				Row {
+					id: trayRow
 					spacing: 2
+					visible: bar.trayShown > 0
 
 					Repeater {
 						model: SystemTray.items
+						onCountChanged: bar.scheduleRecompute()
 
 						delegate: Item {
 							id: trayItem
@@ -677,7 +1343,11 @@ ShellRoot {
 							readonly property bool oculto: /easyeffects/i.test(
 								[modelData.id, modelData.title,
 								modelData.tooltipTitle, modelData.icon].join(" "))
-							visible: !oculto
+							// Posicao entre os itens visiveis (sem o
+							// EasyEffects), para o corte do overflow ser
+							// sempre do fim para o comeco.
+							readonly property int rank: bar.trayRank(modelData)
+							visible: !oculto && rank >= 0 && rank < bar.trayShown
 							width: 18
 							height: 20
 
@@ -700,6 +1370,7 @@ ShellRoot {
 								cursorShape: Qt.PointingHandCursor
 								acceptedButtons: Qt.LeftButton | Qt.RightButton
 								onClicked: (mouse) => {
+									bar.closeMenu();
 									const p = trayItem.mapToItem(bar.contentItem, 0,
 										trayItem.height);
 									if (mouse.button === Qt.RightButton) {
@@ -721,9 +1392,15 @@ ShellRoot {
 
 				// rede
 				BarModule {
+					id: netModule
+					visible: !bar.hidden["network"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
-						if (mouse.button === Qt.RightButton)
-							pavuProc.running = true;
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(netModule, "Rede", root.detailNetwork());
+						else if (mouse.button === Qt.RightButton)
+							bar.networkMenu();
 						else
 							root.openNmtui();
 					}
@@ -739,9 +1416,16 @@ ShellRoot {
 
 				// volume
 				BarModule {
+					id: volumeModule
+					visible: !bar.hidden["volume"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
-						if (mouse.button === Qt.RightButton)
-							pavuProc.running = true;
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(volumeModule, "Áudio",
+								root.detailAudio());
+						else if (mouse.button === Qt.RightButton)
+							bar.volumeMenu();
 						else
 							root.openPopup("volume");
 					}
@@ -758,7 +1442,19 @@ ShellRoot {
 
 				// brilho
 				BarModule {
-					onClicked: root.openPopup("brightness")
+					id: brightnessModule
+					visible: !bar.hidden["brightness"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(brightnessModule, "Brilho",
+								root.detailBrightness());
+						else if (mouse.button === Qt.RightButton)
+							bar.brightnessMenu();
+						else
+							root.openPopup("brightness");
+					}
 					onWheeled: (wheel) => {
 						root.bumpBrightness(wheel.angleDelta.y > 0);
 					}
@@ -771,7 +1467,19 @@ ShellRoot {
 
 				// bateria (verde enquanto carrega, como no macOS)
 				BarModule {
-					onClicked: root.openPopup("battery")
+					id: batteryModule
+					visible: !bar.hidden["battery"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(batteryModule, "Bateria",
+								root.detailBattery());
+						else if (mouse.button === Qt.RightButton)
+							bar.batteryMenu();
+						else
+							root.openPopup("battery");
+					}
 					IconText {
 						text: root.bateriaIcone(root.batPct)
 						color: root.charging ? Theme.success
@@ -789,7 +1497,19 @@ ShellRoot {
 
 				// bluetooth
 				BarModule {
-					onClicked: root.openPopup("bluetooth")
+					id: bluetoothModule
+					visible: !bar.hidden["bluetooth"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(bluetoothModule, "Bluetooth",
+								root.detailBluetooth());
+						else if (mouse.button === Qt.RightButton)
+							bar.bluetoothMenu();
+						else
+							root.openPopup("bluetooth");
+					}
 					IconText {
 						text: root.btText
 						color: root.btClass === "bt-off"
@@ -799,13 +1519,39 @@ ShellRoot {
 
 				// notificacoes
 				BarModule {
-					onClicked: root.openPopup("notification")
+					id: notificationsModule
+					visible: !bar.hidden["notifications"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(notificationsModule,
+								"Notificações",
+								[["Não Perturbe", root.dnd
+									? "ativado" : "desativado"]]);
+						else if (mouse.button === Qt.RightButton)
+							bar.notificationsMenu();
+						else
+							root.openPopup("notification");
+					}
 					IconText { text: "\ueaa2" }
 				}
 
 				// sysinfo
 				BarModule {
-					onClicked: root.openPopup("resources")
+					id: sysinfoModule
+					visible: !bar.hidden["sysinfo"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(sysinfoModule, "Recursos",
+								root.detailSysinfo());
+						else if (mouse.button === Qt.RightButton)
+							bar.sysinfoMenu();
+						else
+							root.openPopup("resources");
+					}
 					IconText {
 						text: root.sysText
 						color: root.sysColor()
@@ -814,9 +1560,18 @@ ShellRoot {
 
 				// nightlight
 				BarModule {
-					onClicked: {
-						nightToggle.running = false;
-						nightToggle.running = true;
+					id: nightlightModule
+					visible: !bar.hidden["nightlight"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(nightlightModule, "Night light",
+								root.detailNightlight());
+						else if (mouse.button === Qt.RightButton)
+							bar.nightlightMenu();
+						else
+							root.toggleNightlight();
 					}
 					IconText {
 						// Lua, e nao o texto do script: o nightlight.sh
@@ -828,7 +1583,19 @@ ShellRoot {
 
 				// TLP
 				BarModule {
-					onClicked: root.openPopup("battery")
+					id: tlpModule
+					visible: !bar.hidden["tlp"]
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(tlpModule, "Energia",
+								root.detailTlp());
+						else if (mouse.button === Qt.RightButton)
+							bar.tlpMenu();
+						else
+							root.openPopup("battery");
+					}
 					IconText {
 						text: root.tlpText
 						color: root.tlpClass === "switching"
@@ -838,8 +1605,201 @@ ShellRoot {
 
 				// relogio
 				BarModule {
-					onClicked: root.openPopup("calendar")
-					BarText { text: root.clockText }
+					id: clockModule
+					onImplicitWidthChanged: bar.scheduleRecompute()
+					onClicked: (mouse) => {
+						bar.closeMenu();
+						if (mouse.modifiers & Qt.AltModifier)
+							bar.showDetail(clockModule, "Relógio",
+								root.detailClock());
+						else if (mouse.button === Qt.RightButton)
+							bar.clockMenu();
+						else
+							root.openPopup("calendar");
+					}
+					BarText {
+						text: root.clockText
+						color: root.dnd ? Theme.barTextFaded : root.fg
+					}
+				}
+			}
+
+			// ------------------------------------------------------------------
+			// Menu do chevron e menus de contexto (uma janela por monitor)
+			// ------------------------------------------------------------------
+			// Mesma linguagem do PopupShell: fundo Theme.background, raio
+			// 14, borda Theme.border e sombra RetangularShadow com 34px de
+			// folga. A janela comeca no topo e a caixa fica 10px abaixo da
+			// barra, como os popups existentes.
+			PanelWindow {
+				id: menuWin
+				screen: bar.screen
+				visible: bar.visible && (bar.menuOpen || bar.detailOpen)
+				exclusionMode: ExclusionMode.Ignore
+				anchors {
+					top: true
+					left: true
+					right: true
+				}
+				color: "transparent"
+				implicitHeight: menuBox.height + 68
+
+				// Clique fora da caixa fecha. Cobre a barra tambem: o
+				// primeiro clique fecha o menu, como no macOS.
+				MouseArea {
+					anchors.fill: parent
+					acceptedButtons: Qt.LeftButton | Qt.RightButton
+					onClicked: bar.closeMenu()
+				}
+
+				Item {
+					id: menuWrap
+					readonly property int pad: 34
+					width: menuBox.width + pad * 2
+					height: menuBox.height + pad * 2
+					x: Math.max(8, Math.min(menuWin.width - menuBox.width
+						- pad - 8, bar.menuX - pad))
+					y: 0
+
+					RectangularShadow {
+						anchors.fill: menuBox
+						radius: menuBox.radius
+						blur: 26
+						offset: Qt.vector2d(0, 8)
+						color: Theme.scrim
+					}
+
+					Rectangle {
+						id: menuBox
+						x: menuWrap.pad
+						y: menuWrap.pad
+						width: bar.menuWide ? 340 : 232
+						height: 12 + (bar.menuTitle !== "" ? 24 : 0)
+							+ bar.menuItems.length * 30
+						radius: 14
+						color: Theme.background
+						border.width: 1
+						border.color: Theme.border
+
+						MouseArea {
+							anchors.fill: parent
+							acceptedButtons: Qt.AllButtons
+						}
+
+						Column {
+							anchors.fill: parent
+							anchors.margins: 6
+							spacing: 0
+
+							Text {
+								visible: bar.menuTitle !== ""
+								height: visible ? 24 : 0
+								width: parent.width
+								leftPadding: 8
+								text: bar.menuTitle
+								color: Theme.textMuted
+								font.family: root.textFont
+								font.pixelSize: 10
+								verticalAlignment: Text.AlignVCenter
+								elide: Text.ElideRight
+							}
+
+							Repeater {
+								model: bar.menuItems
+
+								delegate: Item {
+									required property var modelData
+									width: parent ? parent.width : 0
+									height: 30
+
+									Rectangle {
+										anchors.fill: parent
+										anchors.margins: 1
+										radius: 7
+										color: rowMa.containsMouse
+											&& modelData.action
+											? Theme.surfaceHover : "transparent"
+									}
+
+									RowLayout {
+										anchors.fill: parent
+										anchors.leftMargin: 8
+										anchors.rightMargin: 8
+										spacing: 8
+
+										Item {
+											visible: (modelData.image !== undefined
+												&& modelData.image !== "")
+												|| (modelData.glyph !== undefined
+													&& modelData.glyph !== "")
+											Layout.preferredWidth: 18
+											Layout.preferredHeight: 18
+											Layout.alignment: Qt.AlignVCenter
+
+											Image {
+												anchors.centerIn: parent
+												visible: modelData.image !== undefined
+													&& modelData.image !== ""
+												source: modelData.image || ""
+												width: 16
+												height: 16
+												sourceSize.width: 16
+												sourceSize.height: 16
+												fillMode: Image.PreserveAspectFit
+											}
+
+											Text {
+												anchors.centerIn: parent
+												visible: !(modelData.image !== undefined
+													&& modelData.image !== "")
+												text: modelData.glyph || ""
+												color: Theme.textSecondary
+												font.family: root.iconFont
+												font.pixelSize: 14
+											}
+										}
+
+										Text {
+											Layout.fillWidth: true
+											Layout.alignment: Qt.AlignVCenter
+											text: modelData.label
+											color: Theme.text
+											font.family: root.textFont
+											font.pixelSize: 13
+											elide: Text.ElideRight
+										}
+
+										Text {
+											visible: modelData.value !== undefined
+												&& modelData.value !== ""
+											Layout.preferredWidth: Math.min(
+												implicitWidth, 210)
+											Layout.alignment: Qt.AlignVCenter
+											text: modelData.value || ""
+											color: Theme.textSecondary
+											font.family: root.textFont
+											font.pixelSize: 12
+											elide: Text.ElideRight
+										}
+									}
+
+									MouseArea {
+										id: rowMa
+										anchors.fill: parent
+										enabled: modelData.action !== undefined
+										hoverEnabled: modelData.action !== undefined
+										cursorShape: Qt.PointingHandCursor
+										onClicked: {
+											const act = modelData.action;
+											bar.closeMenu();
+											if (act)
+												act();
+										}
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		}
@@ -848,6 +1808,8 @@ ShellRoot {
 	// Popup e notificacoes no MESMO processo da barra: um runtime Qt
 	// so, em vez de dois processos. O config `popup` continua no disco
 	// como fallback.
-	PopupShell {}
+	PopupShell {
+		id: popupShell
+	}
 
 }
