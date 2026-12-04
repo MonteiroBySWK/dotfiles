@@ -774,16 +774,16 @@ ShellRoot {
 					onClicked: root.openPopup("battery")
 					IconText {
 						text: root.bateriaIcone(root.batPct)
-						color: root.charging ? "Theme.success"
+						color: root.charging ? Theme.success
 							: (root.batPct >= 0 && root.batPct < 15
-								? "Theme.danger" : root.fg)
+								? Theme.danger : root.fg)
 					}
 					BarText {
 						visible: root.batPct >= 0
 						text: root.batPct + "%"
-						color: root.charging ? "Theme.success"
+						color: root.charging ? Theme.success
 							: (root.batPct >= 0 && root.batPct < 15
-								? "Theme.danger" : root.fg)
+								? Theme.danger : root.fg)
 					}
 				}
 
@@ -793,7 +793,7 @@ ShellRoot {
 					IconText {
 						text: root.btText
 						color: root.btClass === "bt-off"
-							? "Theme.barTextFaded" : root.fg
+							? Theme.barTextFaded : root.fg
 					}
 				}
 
@@ -822,7 +822,7 @@ ShellRoot {
 						// Lua, e nao o texto do script: o nightlight.sh
 						// devolve o mesmo \uf185 do brilho.
 						text: "\uf186"
-						color: root.nightClass === "on" ? "Theme.barNight" : root.fg
+						color: root.nightClass === "on" ? Theme.barNight : root.fg
 					}
 				}
 
@@ -832,7 +832,7 @@ ShellRoot {
 					IconText {
 						text: root.tlpText
 						color: root.tlpClass === "switching"
-							? "Theme.barTextMuted" : root.fg
+							? Theme.barTextMuted : root.fg
 					}
 				}
 
