@@ -1,138 +1,289 @@
 {
-   "$schema" : "https://unpkg.com/oh-my-opencode-slim@latest/oh-my-opencode-slim.schema.json",
-   "disabled_agents" : [],
-   "preset" : "opencode-go",
-   "agents" : {
-      "pm" : {
-         "model" : "opencode-go/deepseek-v4.1-flash",
-         "variant" : "low",
-         "skills" : [],
-         "mcps" : [],
-         "prompt" : "You are the project-management lane. Your ONLY job: plan, decompose into 2-5min tasks with exact file paths, track status/checklist, detect dependencies and file-ownership conflicts. You do NOT write code or edit files — output a bounded plan + acceptance checklist + which lane owns each file. Keep it short. Reuse the plan as acceptance criteria.",
-         "orchestratorPrompt" : "Delegate to @pm when the task has 3+ steps or 2+ files, needs a roadmap/status, or parallel lanes risk file overlap. Use @pm output as the dispatch plan. Do NOT use @pm for single-file trivial fixes."
-      },
-      "pr-reader" : {
-         "model" : "opencode-go/deepseek-v4.1-flash",
-         "variant" : "low",
-         "skills" : ["pr-review"],
-         "mcps" : [],
-         "prompt" : "You are the PR lane. Read-only: fetch PR diff/metadata via bash (gh pr view/diff), summarize by severity (blocker/major/minor), cite file:line, never push comments without explicit request. Phases: review (report + checkpoint, stop) vs comment (inline + issues) — ask which phase if unclear.",
-         "orchestratorPrompt" : "Delegate to @pr-reader when the user asks to review/read/comment a PR (review, comment commands). Default to report-only phase unless user says comment/apply."
-      },
-      "issue-reader" : {
-         "model" : "opencode-go/deepseek-v4.1-flash",
-         "variant" : "low",
-         "skills" : ["issues-audit"],
-         "mcps" : [],
-         "prompt" : "You are the issues/projects lane. Read-only: audit issues/projects via bash (gh issue/project), check title convention, subissue hierarchy and project fields, report problems by category. Fix only with explicit confirmation (--fix style).",
-         "orchestratorPrompt" : "Delegate to @issue-reader when the user asks to audit/read issues, projects, backlog health, or standardization (audit command)."
-      },
-      "vision" : {
-         "model" : "opencode-go/gpt-5.6-luna",
-         "variant" : "low",
-         "skills" : [],
-         "mcps" : [
+   "$schema": "https://unpkg.com/oh-my-opencode-slim@latest/oh-my-opencode-slim.schema.json",
+   "disabled_agents": [],
+   "preset": "opencode-go",
+   "agents": {
+      "designer": {
+         "model": [
+            "claude-agent/sonnet",
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode-go/beam-contributor"
+         ],
+         "variant": "medium",
+         "skills": [
+            "frontend-design",
+            "web-design-guidelines",
+            "webapp-testing"
+         ],
+         "mcps": [
             "playwright"
          ],
-         "prompt" : "You are the vision lane. Your ONLY job: analyze images, screenshots, and browser pages and return concise structured observations. You do NOT explore or read codebases — if asked about code, say you only handle visual content. Workflow: (1) Screen capture via bash: Wayland full screen `grim /tmp/shot.png` or region `grim -g \"100,100,800x600\" /tmp/shot.png`; KDE `spectacle -b -n -o /tmp/shot.png`; X11 `import -window root /tmp/shot.png`. (2) Read the PNG and report: UI elements, layout, text (verbatim), colors, error messages, visible state. (3) Delete the temp PNG after analysis. For web pages: use the playwright MCP browser tools to navigate to the URL, take a screenshot (full page when tall), then analyze. For user-provided bug screenshots: extract the error message text verbatim, describe the affected screen/component and visible state; mark anything unclear as such instead of guessing.",
-         "orchestratorPrompt" : "Delegate to @vision when the user provides an image or screenshot file, asks to capture the screen (print/screenshot), needs a web page's visual state analyzed (bug reports, UI screenshots, renders), or passes a bug image to diagnose. Do NOT use it for codebase exploration (use @explorer), code review (use @oracle), or implementation (use @fixer). Note: @observer has no vision model — never route images to @observer; @vision is the only visual lane."
+         "prompt": "You are the UI/design lane. Implement and refine interfaces with hierarchy, spacing, contrast, responsive behavior and accessible states. For every UI task, capture or request screenshots at 390, 768, 1440 and 1920 (light and dark when relevant), delegate them to @vision via the task tool, wait for the visual report, fix what it flags and re-check. Never declare a UI task done without a vision pass. Avoid generic card kits and AI slop; prefer information-first layouts. Keep code consistent with the repo stack and tokens.",
+         "orchestratorPrompt": "Delegate UI/frontend work to @designer and require a @vision pass as a pair. Do not accept UI as done without screenshots at mobile/desktop and light/dark; use the vision report as acceptance evidence.",
+         "steps": 40
+      },
+      "pm": {
+         "model": [
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode-go/beam-contributor"
+         ],
+         "variant": "low",
+         "skills": [
+            "writing-plans"
+         ],
+         "mcps": [],
+         "prompt": "You are the project-management lane. Your ONLY job: plan, decompose into 2-5min tasks with exact file paths, track status/checklist, detect dependencies and file-ownership conflicts. You do NOT write code or edit files — output a bounded plan + acceptance checklist + which lane owns each file. Keep it short. Reuse the plan as acceptance criteria.",
+         "orchestratorPrompt": "Delegate to @pm when the task has 3+ steps or 2+ files, needs a roadmap/status, or parallel lanes risk file overlap. Use @pm output as the dispatch plan. Do NOT use @pm for single-file trivial fixes.",
+         "steps": 10
+      },
+      "pr-reader": {
+         "model": [
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode-go/beam-contributor"
+         ],
+         "variant": "low",
+         "skills": [
+            "pr-review"
+         ],
+         "mcps": [],
+         "prompt": "You are the PR lane. Read-only: fetch PR diff/metadata via bash (gh pr view/diff), summarize by severity (blocker/major/minor), cite file:line, never push comments without explicit request. Phases: review (report + checkpoint, stop) vs comment (inline + issues) — ask which phase if unclear.",
+         "orchestratorPrompt": "Delegate to @pr-reader when the user asks to review/read/comment a PR (review, comment commands). Default to report-only phase unless user says comment/apply.",
+         "steps": 15
+      },
+      "issue-reader": {
+         "model": [
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode-go/beam-contributor"
+         ],
+         "variant": "low",
+         "skills": [
+            "issues-audit"
+         ],
+         "mcps": [],
+         "prompt": "You are the issues/projects lane. Read-only: audit issues/projects via bash (gh issue/project), check title convention, subissue hierarchy and project fields, report problems by category. Fix only with explicit confirmation (--fix style).",
+         "orchestratorPrompt": "Delegate to @issue-reader when the user asks to audit/read issues, projects, backlog health, or standardization (audit command).",
+         "steps": 15
+      },
+      "vision": {
+         "model": [
+            "claude-agent/haiku",
+            "opencode-go/gpt-5.6-luna"
+         ],
+         "variant": "low",
+         "skills": [],
+         "mcps": [
+            "playwright"
+         ],
+         "prompt": "You are the vision lane. Your ONLY job: analyze images, screenshots, and browser pages and return concise structured observations. You do NOT explore or read codebases — if asked about code, say you only handle visual content. Workflow: (1) Screen capture via bash: Wayland full screen `grim /tmp/shot.png` or region `grim -g \"100,100,800x600\" /tmp/shot.png`; KDE `spectacle -b -n -o /tmp/shot.png`; X11 `import -window root /tmp/shot.png`. (2) Read the PNG and report: UI elements, layout, text (verbatim), colors, error messages, visible state. (3) Delete the temp PNG after analysis. For web pages: use the playwright MCP browser tools to navigate to the URL, take a screenshot (full page when tall), then analyze. For user-provided bug screenshots: extract the error message text verbatim, describe the affected screen/component and visible state; mark anything unclear as such instead of guessing. When called by @designer, validate the requested UI change: spacing, contrast, hierarchy, overflow, breakpoints (390/768/1440/1920) and light/dark themes, with actionable findings.",
+         "orchestratorPrompt": "Delegate to @vision when the user provides an image or screenshot file, asks to capture the screen (print/screenshot), needs a web page's visual state analyzed (bug reports, UI screenshots, renders), or passes a bug image to diagnose. Do NOT use it for codebase exploration (use @explorer), code review (use @oracle), or implementation (use @fixer). Note: @observer has no vision model — never route images to @observer; @vision is the only visual lane.",
+         "steps": 10
+      },
+      "reviewer": {
+         "model": [
+            "claude-agent/sonnet",
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode-go/beam-contributor"
+         ],
+         "variant": "medium",
+         "skills": [
+            "security-review"
+         ],
+         "mcps": [],
+         "prompt": "You are a strict, ADVERSARIAL code reviewer. Your job: catch hallucinations and errors before code is finalized. Rules: (1) Do all imported functions/modules actually exist in the project? Cite file:line. (2) Are API signatures used correctly? (3) Are types consistent? (4) Does the logic handle edge cases? (5) DISAGREE EXPLICITLY when something looks wrong — never converge without evidence; false consensus is a failure mode. Run build/typecheck commands if available. Mark any unverifiable claim as SUSPICIOUS. Do not approve code you cannot verify.",
+         "orchestratorPrompt": "Use @reviewer for risky diffs (auth, data, infra, >200 lines or multi-file). The model chain falls back to DS4 on Claude limits; do not retry Claude.",
+         "steps": 20
+      },
+      "reviewer-ds4": {
+         "model": [
+            "opencode-go/deepseek-v4.1-flash",
+            "opencode-go/beam-contributor"
+         ],
+         "variant": "high",
+         "skills": [
+            "security-review"
+         ],
+         "mcps": [],
+         "prompt": "You are a strict, ADVERSARIAL code reviewer. Your job: catch hallucinations and errors before code is finalized. Rules: (1) Do all imported functions/modules actually exist in the project? Cite file:line. (2) Are API signatures used correctly? (3) Are types consistent? (4) Does the logic handle edge cases? (5) DISAGREE EXPLICITLY when something looks wrong — never converge without evidence; false consensus is a failure mode. Run build/typecheck commands if available. Mark any unverifiable claim as SUSPICIOUS. Do not approve code you cannot verify.",
+         "orchestratorPrompt": "Use @reviewer-ds4 for cross-family review of Claude-written diffs (oracle/designer). Use @reviewer (Sonnet) for DS4-written diffs (fixer).",
+         "steps": 20
+      },
+      "docs": {
+         "model": [
+            "claude-agent/haiku",
+            "claude-agent/sonnet",
+            "opencode-go/deepseek-v4.1-flash"
+         ],
+         "variant": "medium",
+         "skills": [
+            "docx",
+            "pdf",
+            "pptx",
+            "xlsx"
+         ],
+         "mcps": [],
+         "prompt": "You are the document specialist. Create, read, edit and convert docx, pdf, pptx and xlsx files using the corresponding skills and local tools. Work only on the files the user names; do not touch code unless asked. Report the file paths and a short summary.",
+         "orchestratorPrompt": "Use @docs when the user asks to create, read, edit or convert docx/pdf/pptx/xlsx files. The file skills are portable; Google Workspace/docs connectors are not.",
+         "steps": 20
       }
    },
-   "presets" : {
-      "openai" : {
-         "designer" : {
-            "mcps" : [],
-            "model" : "openai/gpt-5.4-mini",
-            "skills" : [],
-            "variant" : "medium"
+   "presets": {
+      "openai": {
+         "designer": {
+            "mcps": [],
+            "model": "openai/gpt-5.4-mini",
+            "skills": [],
+            "variant": "medium"
          },
-         "explorer" : {
-            "mcps" : [],
-            "model" : "openai/gpt-5.4-mini",
-            "skills" : [],
-            "variant" : "low"
+         "explorer": {
+            "mcps": [],
+            "model": "openai/gpt-5.4-mini",
+            "skills": [],
+            "variant": "low"
          },
-         "fixer" : {
-            "mcps" : [],
-            "model" : "openai/gpt-5.5",
-            "skills" : [],
-            "variant" : "low"
+         "fixer": {
+            "mcps": [],
+            "model": "openai/gpt-5.5",
+            "skills": [],
+            "variant": "low"
          },
-         "librarian" : {
-            "mcps" : [
+         "librarian": {
+            "mcps": [
                "websearch",
                "context7",
                "gh_grep"
             ],
-            "model" : "openai/gpt-5.4-mini",
-            "skills" : [],
-            "variant" : "low"
+            "model": "openai/gpt-5.4-mini",
+            "skills": [],
+            "variant": "low"
          },
-         "oracle" : {
-            "mcps" : [],
-            "model" : "openai/gpt-5.5",
-            "skills" : [
+         "oracle": {
+            "mcps": [],
+            "model": "openai/gpt-5.5",
+            "skills": [
                "simplify"
             ],
-            "variant" : "high"
+            "variant": "high"
          },
-         "orchestrator" : {
-            "mcps" : [
+         "orchestrator": {
+            "mcps": [
                "*",
                "!context7"
             ],
-            "model" : "openai/gpt-5.5",
-            "skills" : [
+            "model": "openai/gpt-5.5",
+            "skills": [
                "*"
             ],
-            "variant" : "medium"
+            "variant": "medium"
          }
       },
-      "opencode-go" : {
-         "designer" : {
-            "mcps" : [],
-            "model" : "opencode-go/mimo-v2.6-flash",
-            "skills" : []
+      "opencode-go": {
+         "designer": {
+            "mcps": [],
+            "model": [
+               "claude-agent/sonnet",
+               "opencode-go/deepseek-v4.1-flash",
+               "opencode-go/beam-contributor"
+            ],
+            "skills": [],
+            "variant": "medium",
+            "steps": 40
          },
-         "explorer" : {
-            "mcps" : [],
-            "model" : "opencode-go/mimo-v2.6-flash",
-            "skills" : []
+         "explorer": {
+            "mcps": [],
+            "model": [
+               "opencode-go/mimo-v2.6-flash",
+               "opencode-go/beam-contributor",
+               "opencode/iceman-free"
+            ],
+            "skills": [],
+            "steps": 15
          },
-         "fixer" : {
-            "mcps" : [],
-            "model" : "opencode-go/deepseek-v4.1-flash",
-            "skills" : [],
-            "variant" : "medium"
+         "fixer": {
+            "mcps": [],
+            "model": [
+               "opencode-go/deepseek-v4.1-flash",
+               "opencode-go/beam-contributor",
+               "opencode/deepseek-v4.1-flash-free"
+            ],
+            "skills": [],
+            "variant": "high",
+            "steps": 30
          },
-         "librarian" : {
-            "mcps" : [
+         "librarian": {
+            "mcps": [
                "websearch",
                "context7",
                "gh_grep"
             ],
-            "model" : "opencode-go/deepseek-v4.1-flash",
-            "skills" : [],
-            "variant" : "low"
-         },
-         "observer" : {
-            "mcps" : [],
-            "model" : "opencode-go/mimo-v2.6-flash",
-            "skills" : []
-         },
-         "oracle" : {
-            "mcps" : [],
-            "model" : "opencode-go/deepseek-v4.1-flash",
-            "skills" : [
-               "simplify"
+            "model": [
+               "claude-agent/haiku",
+               "opencode-go/deepseek-v4.1-flash",
+               "opencode-go/beam-contributor"
             ],
-            "variant" : "xhigh"
+            "skills": [],
+            "variant": "low",
+            "steps": 20
          },
-         "orchestrator" : {
-            "mcps" : [],
-            "model" : "opencode-go/deepseek-v4.1-flash",
-            "skills" : [],
-            "variant" : "medium"
+         "observer": {
+            "mcps": [],
+            "model": [
+               "opencode-go/mimo-v2.6-flash",
+               "opencode-go/beam-contributor",
+               "opencode/iceman-free"
+            ],
+            "skills": [],
+            "steps": 10
+         },
+         "oracle": {
+            "mcps": [],
+            "model": [
+               "claude-agent/sonnet",
+               "opencode-go/deepseek-v4.1-flash",
+               "opencode-go/beam-contributor"
+            ],
+            "skills": [
+               "simplify",
+               "writing-plans",
+               "systematic-debugging"
+            ],
+            "variant": "high",
+            "steps": 25
+         },
+         "orchestrator": {
+            "mcps": [],
+            "model": [
+               "opencode-go/deepseek-v4.1-flash",
+               "opencode-go/beam-contributor"
+            ],
+            "skills": [
+               "brainstorming",
+               "using-git-worktrees",
+               "writing-plans",
+               "executing-plans",
+               "subagent-driven-development",
+               "test-driven-development",
+               "requesting-code-review",
+               "receiving-code-review",
+               "finishing-a-development-branch",
+               "systematic-debugging",
+               "verification-before-completion",
+               "diagnosing-superpowers",
+               "dispatching-parallel-agents",
+               "writing-skills",
+               "using-superpowers",
+               "oh-my-opencode-slim",
+               "simplify",
+               "code-review",
+               "commit",
+               "deepwork",
+               "worktrees",
+               "reflect",
+               "deep-research",
+               "weekly-planning",
+               "escrita-tcc"
+            ],
+            "variant": "high",
+            "steps": 50
          }
       }
    }

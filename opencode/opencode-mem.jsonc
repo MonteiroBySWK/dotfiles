@@ -1,12 +1,23 @@
 {
-  // opencode-mem — memória com retrieval semântico (embeddings locais, sem API paga)
   "autoCaptureEnabled": true,
   "opencodeProvider": "opencode-go",
-  "opencodeModel": "opencode-go/mimo-v2.6-flash",
-  "embeddingModel": "Xenova/nomic-embed-text-v1",
+  "opencodeModel": "beam-contributor",
+  "embeddingModel": "gemini-embedding-001",
+  "embeddingApiUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "embeddingApiKey": "env://GEMINI_API_KEY",
   "memory": {
-    "defaultScope": "project"
+    "defaultScope": "all-projects"
+  },
+  "chatMessage": {
+    "enabled": true,
+    "recall": "relevant",
+    "recallScope": "all-projects",
+    "maxMemories": 3,
+    "excludeCurrentSession": true,
+    "filterInjectedPrompts": true
   },
   "webServerEnabled": true,
-  "webServerPort": 4747
+  "webServerPort": 4747,
+  "similarityThreshold": 0.5,
+  "embeddingDimensions": 3072
 }

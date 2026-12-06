@@ -136,14 +136,46 @@ oh-my-opencode-slim (OMO-slim) is installed with the opencode-go preset activate
 - **oracle** — strategic advisor. Architecture decisions, code review, simplification.
 - **explorer** — fast codebase reconnaissance. Use for searching, grepping, understanding.
 - **librarian** — documentation research. Uses Context7 + WebSearch + GitHub grep.
-- **designer** — UI/UX implementation and visual polish.
+- **designer** — UI/UX implementation and visual polish; trabalha em par com o vision.
 - **fixer** — implementation specialist. Well-scoped coding tasks.
 - **observer** — file/codebase analysis (SEM modelo de visão — nunca rotear imagens para ele).
-- **vision** — a ÚNICA lane visual (opencode-go/gpt-5.6-luna): screenshots da tela, prints de bug repassados, páginas via playwright MCP; permissões read+bash apenas, não lê codebase.
+- **vision** — a ÚNICA lane visual (claude-agent/haiku, fallback opencode-go/gpt-5.6-luna): screenshots da tela, prints de bug repassados, páginas via playwright MCP; permissões read+bash apenas, não lê codebase.
+- **docs** — document specialist: cria/lê/edita/converte docx, pdf, pptx e xlsx via skills de arquivo; não mexe em código.
 
-**Agent model mapping (opencode-go preset, Eficiencia-2026-10-14):** orchestrator `muse-spark-1.3-contributor` medium (skills/mcps []), fixer `spark` medium (era xhigh — lento/caro), oracle `spark` xhigh (só arquitetura/debug duro), librarian `spark` low, reviewer `spark` low (era medium), main default spark. Recon no barato: explorer/observer `mimo-v2.5-low` model (sem variant — `low` não existe no catálogo mimo), designer `mimo-v2.5` sem variant, `vision` `gpt-5.6-luna` low (cirúrgico, cota pequena), small_model `mimo-v2.5-low`. Gestão: `@pm`/`@pr-reader`/`@issue-reader` em `spark` low read-only (skills pr-review/issues-audit). DeepSeek V4.1 Flash `high` (nunca `max`) só quando Spark travar, prefira off-peak. Contributor treina com dados + 100 RPM — não usar p/ código proprietário sensível (troque por DeepSeek/Mimo 0-day).
+**Dispatch gate (cota):** antes de despachar subagente, checar `opencode-usage 1`. Se Claude Pro (5h/semana) ou Go estiver perto do limite, não despachar — executar inline ou usar free model. Regras duras:
+- Não despachar se a tarefa tem < 3 passos ou toca 1 arquivo — o orquestrador faz direto.
+- Não despachar @explorer/@fixer para leitura de 1-2 arquivos — usar read/grep direto.
+- Reusar `task_id` antes de spawnar novo (cada spawn re-lê contexto).
+- `/compress` obrigatório após pesquisa/exploração concluída.
+- `steps` nos agentes é teto, não meta — pare cedo.
+- Subagentes em paralelo só com donos de arquivo disjuntos e justificativa de velocidade.
+
+**Quality gate (anti-slop):** antes de declarar tarefa pronta, passar por:
+1. Build/typecheck (`npm run typecheck` / `tsc --noEmit` / `cargo check` / equivalente).
+2. Lint (`npm run lint` / `ruff check` / equivalente).
+3. Testes afetados (`npm test` / `cargo test`).
+4. `@oracle` simplify pass em mudanças não-triviais (> 50 linhas ou multi-arquivo): remover abstrações especulativas, código morto, complexidade desnecessária (YAGNI).
+5. `verification-before-completion` skill invocada antes de "done".
+Regras duras de código:
+- Ler antes de escrever; reusar o que existe; nenhuma abstração nova sem 3 chamadores.
+- Diffs pequenos e incrementais; evitar rewrites.
+- Testes junto da implementação (não depois).
+- Não adicionar comentários/docstrings em código não tocado.
+- `stop-slop` skill para docs/README/changelog.
+
+**Tags de memória (opencode-mem):** convenção para `memory({ mode: "add", ... })`:
+- `tags`: decisao, bug, padrao, contexto, arquitetura, performance
+- `type`: decision, bug, pattern, context
+- Exemplo: `memory({ mode: "add", content: "Usamos X porque Y", tags: "decisao,arquitetura", type: "decision" })`
+- Busca filtrada: `memory({ mode: "search", query: "arquitetura", tags: "decisao" })`
+
+**Compression leak:** o `compress` às vezes deixa texto solto no fim. Mitigação: comprimir faixas de mensagens inteiras (startId/endId em limites de mensagem), verificar que o resumo não contém conteúdo bruto residual, e revisar a saída antes de seguir. DCP (`@tarquinen/opencode-dcp`) poda separadamente — não duplicar.
+
+**Agent model mapping (Claude + DS4, 2026-12-01):** orchestrator `opencode-go/deepseek-v4.1-flash` high (skills/mcps []), oracle `claude-agent/sonnet` high → DS4 high, designer `claude-agent/sonnet` medium → DS4 high, librarian `claude-agent/haiku` low → DS4 low, vision `claude-agent/haiku` low → `opencode-go/gpt-5.6-luna` low, docs `claude-agent/haiku` medium, fixer `opencode-go/deepseek-v4.1-flash` high, explorer/observer `opencode-go/mimo-v2.6-flash`, reviewer `claude-agent/sonnet` medium → DS4 high (para código DS4), reviewer-ds4 `opencode-go/deepseek-v4.1-flash` high (para código Claude), pm/pr-reader/issue-reader `opencode-go/deepseek-v4.1-flash` low, small_model `opencode-go/mimo-v2.6-flash`. Claude Agent usa o login Claude Code; limite de 5h cai no DS4. DeepSeek V4.1 Flash tem variants `low`/`high`/`max` (sem `medium`); use `high` para qualidade, `low` para economia, nunca `max` por padrão. Free models (beam-contributor, iceman-free, seaglass, hy4-flash-free) são $0 e servem de fallback. Contributor treina com dados — não usar para código proprietário sensível.
 
 Use agents explicitly: `@oracle review this architecture` or `@explorer find the auth logic`.
+
+**UI:** toda tarefa de frontend/design/UI usa **designer + vision** no mesmo fluxo. O designer implementa e chama o vision para validar screenshots (390/768/1440/1920, claro/escuro); o vision aponta espaçamento, contraste, hierarquia, overflow e responsividade. Não declare UI pronta sem o parecer do vision.
 
 For heavy coding sessions requiring planning: use `/deepwork`.
 For workflow improvement analysis: use `/reflect`.
@@ -194,3 +226,12 @@ Build/teste depende do contexto:
 - Se o notebook está livre e você quer velocidade, rode local: ele é ~5x mais
   rápido em multi-thread e ~6x em I/O.
 Nunca suba serviço longo local só para "testar rápido".
+
+<!-- autonomy -->
+**Pesquise antes de perguntar.** Antes de pedir um dado ao usuário, verifique se
+ele já está no projeto, em documento público, em API ou pode ser calculado.
+Reserve perguntas para fatos privados que só ele tem (endereço, acordos, contas
+externas) e diga o que já foi pesquisado e por que aquele dado é o único que falta.
+Quando ele pedir para agir como agente pessoal, entregue a primeira versão com
+premissas explícitas em vez de abrir uma fila de perguntas.
+<!-- autonomy -->
