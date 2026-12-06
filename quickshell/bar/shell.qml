@@ -97,7 +97,7 @@ ShellRoot {
 
 	readonly property int barMargin: 12
 	readonly property string iconFont: "JetBrainsMono Nerd Font"
-	readonly property string textFont: "Noto Sans"
+	readonly property string textFont: "Inter"
 	readonly property color fg: Theme.barText
 	readonly property color dim: Theme.barTextDim
 	readonly property color pillActive: Theme.barPillActive
