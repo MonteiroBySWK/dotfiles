@@ -35,7 +35,7 @@ hl.bind(v.mainMod .. " + A", hl.dsp.exec_cmd([[grim -g "$(slurp)" - | swappy -f 
 -- derruba o servidor de notificacoes junto; o proximo Super+R o levanta.
 hl.bind(v.mainMod .. " + R",
   hl.dsp.exec_cmd("~/.config/quickshell/bar/toggle.sh"))
-hl.bind(v.mainMod .. " + T", hl.dsp.exec_cmd("swaylock"))
+hl.bind(v.mainMod .. " + T", hl.dsp.exec_cmd("hyprlock"))
 
 -- Mover foco com mainMod + setas
 hl.bind(v.mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
