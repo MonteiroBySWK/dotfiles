@@ -373,6 +373,9 @@ Scope {
 	// servico fica "live", o que nao acontece aqui. Depender dele daria um
 	// painel permanentemente vazio.
 	property var notificacoes: []
+	// DND da barra (singleton). Ligado, a notificacao continua
+	// entrando na lista, mas nao vira toast.
+	readonly property bool dnd: Dnd.enabled
 	property int notifLimite: 30
 
 	// Toast: a janela que ANUNCIA a notificacao assim que ela chega.
@@ -489,6 +492,9 @@ Scope {
 			notifModel.insert(0, linhaNotif(n));
 			while (notifModel.count > root.notifLimite)
 				notifModel.remove(notifModel.count - 1);
+			// DND: guarda na lista, mas nao anuncia.
+			if (root.dnd)
+				return;
 			// Anuncia. No maximo dois: o terceiro empurra o
 			// primeiro, que ja cumpriu os 4,2s dele.
 			root.toasts = root.toasts.concat([n]).slice(-2);

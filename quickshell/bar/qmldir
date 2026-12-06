@@ -1,4 +1,5 @@
 singleton Theme 1.0 Theme.qml
+singleton Dnd 1.0 Dnd.qml
 BarModule 1.0 BarModule.qml
 MacSlider 1.0 MacSlider.qml
 MacSwitch 1.0 MacSwitch.qml

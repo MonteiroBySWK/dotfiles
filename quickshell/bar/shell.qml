@@ -51,6 +51,18 @@ ShellRoot {
 		function toggleBar() {
 			root.barVisible = !root.barVisible;
 		}
+
+		function setDnd(on: bool) {
+			Dnd.enabled = on;
+		}
+
+		function dndState(): bool {
+			return Dnd.enabled;
+		}
+
+		function toggleDnd() {
+			root.toggleDnd();
+		}
 	}
 
 	IpcHandler {
@@ -86,9 +98,9 @@ ShellRoot {
 	// Relogio
 	// ------------------------------------------------------------------
 	property string clockText: root.formatNow()
-	// Stub do Nao Perturbe: o hub completo fica para a proxima rodada.
-	// Aqui o estado so esmaece o relogio e aparece no menu de contexto.
-	property bool dnd: false
+	// Nao Perturbe: estado compartilhado com o PopupShell (singleton).
+	// Esmaece o relogio e suprime os toasts.
+	readonly property bool dnd: Dnd.enabled
 
 	function pad2(n) {
 		return (n < 10 ? "0" : "") + n;
@@ -196,7 +208,7 @@ ShellRoot {
 	}
 
 	function toggleDnd() {
-		root.dnd = !root.dnd;
+		Dnd.enabled = !Dnd.enabled;
 	}
 
 	// ------------------------------------------------------------------
