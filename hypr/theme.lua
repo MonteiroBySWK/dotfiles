@@ -8,36 +8,35 @@ hl.config({
     force_zero_scaling = true,
   },
   general = {
-    gaps_in  = 6,
-    gaps_out = 10,
-    border_size = 2,
+    gaps_in  = 2,
+    gaps_out = 0,
+    border_size = 1,
     col = {
-      -- Azul do tema (#0A84FF) na ativa; inativa discreta.
-      active_border   = "rgba(0a84ffee)",
-      inactive_border = "rgba(ffffff22)",
+      active_border   = { colors = { "rgba(33ccffee)", "rgba(00ff99ee)" }, angle = 45 },
+      inactive_border = "rgba(595959aa)",
     },
     resize_on_border = false, -- arrastar janelas pelas bordas/gaps
     allow_tearing    = false, -- veja https://wiki.hypr.land/Configuring/Tearing/
     layout = "dwindle",
   },
   decoration = {
-    rounding       = 10,
+    rounding       = 0,
     rounding_power = 2,
     active_opacity   = 1,
     inactive_opacity = 1,
     shadow = {
       enabled      = true,
-      range        = 20,
-      render_power = 4,
-      color        = "rgba(00000066)",
+      range        = 4,
+      render_power = 3,
+      color        = "rgba(1a1a1aee)",
     },
     blur = {
       enabled            = true,
-      size               = 8,
-      passes             = 3,
+      size               = 6,
+      passes             = 2,
       new_optimizations  = true,
       ignore_opacity     = true,
-      vibrancy           = 0.2,
+      vibrancy           = 0.1696,
       xray               = true,
     },
   },
