@@ -1,3 +1,8 @@
+-- mise (go, gopls...) nao esta no PATH de shells nao-interativos
+-- (o activate do mise so roda em shells interativos), entao adiciona
+-- os shims aqui para o LSP do Go funcionar tambem no nvim.
+vim.env.PATH = (vim.fn.expand("~/.local/share/mise/shims") .. ":" .. vim.env.PATH)
+
 -- Leitura confortavel para .md e codigo simples. LSP desativado por
 -- escolha (sem extras de lang/* no lazyvim.json).
 vim.opt.wrap = true
@@ -7,3 +12,6 @@ vim.opt.cursorline = true
 vim.opt.tabstop = 2
 vim.opt.shiftwidth = 2
 vim.opt.expandtab = true
+
+-- Desativa o harper-ls (corretor de gramatica ruidoso).
+vim.lsp.enable("harper_ls", false)
