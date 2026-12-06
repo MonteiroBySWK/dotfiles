@@ -9,6 +9,7 @@ import Quickshell.Io
 import Quickshell.Services.SystemTray
 import Quickshell.Services.UPower
 import Quickshell.Services.Pipewire
+import Quickshell.Wayland
 
 /*
  * quickshell/bar/shell.qml — barra superior estilo macOS
@@ -32,15 +33,15 @@ ShellRoot {
 	IpcHandler {
 		target: "bar"
 
-		function showBar(): void {
+		function showBar() {
 			root.barVisible = true;
 		}
 
-		function hideBar(): void {
+		function hideBar() {
 			root.barVisible = false;
 		}
 
-		function toggleBar(): void {
+		function toggleBar() {
 			root.barVisible = !root.barVisible;
 		}
 	}
@@ -48,7 +49,7 @@ ShellRoot {
 	IpcHandler {
 		target: "theme"
 
-		function apply(mode: string): void {
+		function apply(mode: string) {
 			Theme.mode = (mode === "light" ? "light" : "dark");
 		}
 	}
@@ -660,8 +661,12 @@ ShellRoot {
 	// Janela ativa (titulo + icone)
 	// ------------------------------------------------------------------
 	readonly property var activeTop: Hyprland.activeToplevel
+	// Fallback: ao reiniciar a barra no meio da sessao o Quickshell so
+	// conhece toplevels abertos depois dele; activeToplevel fica null
+	// ate abrir uma janela nova. Enquanto isso, o hyprctl preenche.
+	property string activeTitleFallback: ""
 	readonly property string activeTitle: root.activeTop
-		&& root.activeTop.title ? root.activeTop.title : ""
+		&& root.activeTop.title ? root.activeTop.title : root.activeTitleFallback
 
 	// O HyprlandToplevel do quickshell nao traz appId nesta versao (vem
 	// vazio), entao a classe vem do hyprctl a cada troca de foco. E uma
@@ -678,6 +683,7 @@ ShellRoot {
 				try {
 					const d = JSON.parse(text);
 					root.activeClass = d.class || "";
+					root.activeTitleFallback = d.title || "";
 				} catch (e) {
 					root.activeClass = "";
 				}
@@ -705,8 +711,19 @@ ShellRoot {
 		activeWinProc.running = true;
 	}
 
+
 	Component.onCompleted: root.refreshActiveClass()
 	onActiveTopChanged: root.refreshActiveClass()
+
+	// Sem toplevel conhecido, consulta o hyprctl a cada 2s. Para sozinho
+	// no primeiro activewindow que o Quickshell passar a rastrear.
+	Timer {
+		interval: 2000
+		repeat: true
+		triggeredOnStart: true
+		running: root.activeTop === null
+		onTriggered: root.refreshActiveClass()
+	}
 
 	// ------------------------------------------------------------------
 	// Elementos reutilizaveis
@@ -746,6 +763,7 @@ ShellRoot {
 			}
 			implicitHeight: root.barHeight
 			color: "transparent"
+
 			// Auto reserva a zona exclusiva a partir da altura implicita
 			exclusionMode: ExclusionMode.Auto
 
@@ -765,6 +783,10 @@ ShellRoot {
 			property var menuItems: []
 			property bool menuWide: false
 			property real menuX: 0
+			// Composicao do overflow quando o menu abriu. Se ela mudar
+			// enquanto o menu esta aberto, ele fecha: as acoes eram
+			// para itens que deixaram de estar ocultos.
+			property var menuHidden: ({})
 
 			// Itens da bandeja sem o EasyEffects, na ordem do modelo.
 			readonly property var trayEntries: {
@@ -805,8 +827,15 @@ ShellRoot {
 				{ key: "tlp", item: tlpModule }
 			]
 
+			// Largura natural do titulo, medida fora da caixa. titleBox
+			// nao pode depender de titleRow.implicitWidth: ele ja vem
+			// truncado por titleText.width, o que fechava um ciclo e
+			// deixava o titulo com a largura do icone.
+			readonly property real titleNaturalWidth: titleIcon.visible
+				? titleIcon.width + titleRow.spacing + titleText.implicitWidth
+				: titleText.implicitWidth
 			readonly property real titleWanted: Math.min(
-				titleRow.implicitWidth, 620)
+				bar.titleNaturalWidth, 620)
 			// O titulo nunca reserva o espaco do relogio; se o cluster
 			// minimo nao couber, o titulo encolhe (titleBox.width).
 			readonly property real titleReserve: Math.min(bar.titleWanted,
@@ -817,15 +846,6 @@ ShellRoot {
 				- bar.titleReserve - 2 * root.barMargin - 16
 			readonly property real chevronReserve: chevron.implicitWidth
 				+ rightRow.spacing
-
-			function cloneMap(m) {
-				const o = {};
-				for (const k in m) {
-					if (m[k])
-						o[k] = true;
-				}
-				return o;
-			}
 
 			function normalizedHidden() {
 				const known = {};
@@ -846,12 +866,26 @@ ShellRoot {
 				return o;
 			}
 
-			function hasHidden(m) {
+			// Assinatura estavel do conjunto escondido, para comparar
+			// o snapshot do menu com o estado atual sem depender da
+			// identidade dos objetos.
+			function hiddenSignature(m) {
+				const keys = [];
 				for (const k in m) {
 					if (m[k])
-						return true;
+						keys.push(k);
 				}
-				return false;
+				keys.sort();
+				return keys.join(",");
+			}
+
+			// O menu aberto guarda um snapshot do overflow; se o
+			// conjunto escondido mudar, as acoes deixam de valer.
+			function closeMenuIfHiddenChanged() {
+				if ((bar.menuOpen || bar.detailOpen)
+						&& bar.hiddenSignature(bar.normalizedHidden())
+							!== bar.hiddenSignature(bar.menuHidden))
+					bar.closeMenu();
 			}
 
 			function trayCount(h) {
@@ -887,8 +921,8 @@ ShellRoot {
 				return w;
 			}
 
-			// Prioridade (o ultimo e o primeiro a sair): clock > rede >
-			// bateria > volume > bluetooth > notificacoes > tray >
+			// Prioridade (o ultimo e o primeiro a sair): clock > bateria >
+			// rede > volume > bluetooth > notificacoes > tray >
 			// sysinfo > nightlight > TLP > brilho. Dentro da bandeja, os
 			// itens saem do fim para o comeco.
 			function hideSequence() {
@@ -896,8 +930,19 @@ ShellRoot {
 				for (let i = bar.trayEntries.length - 1; i >= 0; i--)
 					seq.push("tray" + i);
 				seq.push("notifications", "bluetooth", "volume",
-					"battery", "network");
+					"network", "battery");
 				return seq;
+			}
+
+			// Conjunto canonico: esconder sempre os N itens de menor
+			// prioridade. Assim nao existe item visivel de prioridade
+			// menor que um item escondido.
+			function hiddenFromCount(k) {
+				const seq = bar.hideSequence();
+				const o = {};
+				for (let i = 0; i < k && i < seq.length; i++)
+					o[seq[i]] = true;
+				return o;
 			}
 
 			function recomputeOverflow() {
@@ -907,53 +952,61 @@ ShellRoot {
 				const baseChev = base - bar.chevronReserve;
 				const allW = bar.clusterWidth({}, false);
 				const current = bar.normalizedHidden();
-				const any = bar.hasHidden(current);
+				const seq = bar.hideSequence();
 
-				if (!any) {
+				// A contagem atual e a memoria da histerese; a identidade
+				// dos itens e sempre recalculada pela prioridade.
+				let k = 0;
+				for (const key in current) {
+					if (current[key])
+						k++;
+				}
+				if (k > seq.length)
+					k = seq.length;
+
+				if (k === 0) {
 					if (allW <= base) {
 						bar.chevronShown = false;
 						return;
 					}
-					bar.chevronShown = true;
 				} else {
 					// 8px de folga: so volta tudo quando sobra espaco de
 					// verdade, para nao piscar na borda.
 					if (allW <= base - 8) {
 						bar.hidden = ({});
 						bar.chevronShown = false;
+						bar.closeMenuIfHiddenChanged();
 						return;
 					}
-					bar.chevronShown = true;
 				}
 
-				let h = bar.cloneMap(current);
-				const seq = bar.hideSequence();
-				let w = bar.clusterWidth(h, true);
-				for (let i = 0; i < seq.length && w > baseChev; i++) {
-					const key = seq[i];
-					if (h[key])
-						continue;
-					h[key] = true;
-					w = bar.clusterWidth(h, true);
+				// Esconde o proximo da fila ate caber. Ao aparecer o
+				// primeiro escondido, o chevron passa a ocupar espaco.
+				let h = bar.hiddenFromCount(k);
+				while (k < seq.length
+						&& bar.clusterWidth(h, k > 0)
+							> (k > 0 ? baseChev : base)) {
+					k++;
+					h = bar.hiddenFromCount(k);
 				}
 
 				// Restaura da maior prioridade para a menor, um por vez,
-				// exigindo os mesmos 8px de folga.
-				for (let i = seq.length - 1; i >= 0; i--) {
-					const key = seq[i];
-					if (!h[key])
-						continue;
-					const test = bar.cloneMap(h);
-					delete test[key];
-					const still = bar.hasHidden(test);
+				// exigindo os mesmos 8px de folga. Para na primeira falha:
+				// pular para um item menor furaria a prioridade.
+				while (k > 0) {
+					const test = bar.hiddenFromCount(k - 1);
+					const still = k > 1;
 					const tw = bar.clusterWidth(test, still);
 					const limit = (still ? baseChev : base) - 8;
-					if (tw <= limit)
-						h = test;
+					if (tw > limit)
+						break;
+					k--;
+					h = test;
 				}
 
 				bar.hidden = h;
-				bar.chevronShown = bar.hasHidden(h);
+				bar.chevronShown = k > 0;
+				bar.closeMenuIfHiddenChanged();
 			}
 
 			function scheduleRecompute() {
@@ -977,6 +1030,7 @@ ShellRoot {
 				bar.menuTitle = title || "";
 				bar.menuItems = items;
 				bar.menuWide = false;
+				bar.menuHidden = bar.normalizedHidden();
 				bar.detailOpen = false;
 				bar.menuOpen = true;
 			}
@@ -990,6 +1044,7 @@ ShellRoot {
 					value: r[1]
 				}));
 				bar.menuWide = true;
+				bar.menuHidden = bar.normalizedHidden();
 				bar.menuOpen = false;
 				bar.detailOpen = true;
 				detailTimer.restart();
@@ -1166,15 +1221,9 @@ ShellRoot {
 				bar.menuTitle = "Itens ocultos";
 				bar.menuItems = items;
 				bar.menuWide = false;
+				bar.menuHidden = bar.normalizedHidden();
 				bar.detailOpen = false;
 				bar.menuOpen = true;
-			}
-
-			function toggleOverflowMenu() {
-				if (bar.menuOpen && bar.menuTitle === "Itens ocultos")
-					bar.closeMenu();
-				else
-					bar.openOverflowMenu();
 			}
 
 			Timer {
@@ -1249,18 +1298,17 @@ ShellRoot {
 				}
 			}
 
+
 			// ---------------- centro: icone + titulo da janela ----------------
 			// Equivale ao hyprland/window com icon: true da waybar: icone
 			// do tema pelo appId, 16px, e o titulo ao lado.
 			Item {
 				id: titleBox
 				anchors.centerIn: parent
-				// O titulo cede espaco para os dois clusters. O maior lado
-				// manda: com o titulo centrado, e o que garante que ele nao
-				// invada nem a esquerda nem a direita.
-				width: Math.min(titleRow.implicitWidth, 620, Math.max(0,
-					bar.width - 2 * Math.max(wsRow.width, rightRow.width)
-					- 2 * root.barMargin - 16))
+				// Largura natural do conteudo, limitada a 620px para nao
+				// invadir os clusters laterais. Medir os clusters aqui
+				// fechava ciclo com rightRow e zerava a caixa.
+				width: Math.min(bar.titleNaturalWidth, 620)
 				height: 20
 				clip: true
 
@@ -1293,6 +1341,10 @@ ShellRoot {
 						font.family: root.textFont
 						font.pixelSize: 14
 						elide: Text.ElideRight
+						// titleRow so ve a largura ja truncada; o tamanho
+						// natural do texto e que muda titleNaturalWidth e
+						// precisa reagendar o overflow.
+						onImplicitWidthChanged: bar.scheduleRecompute()
 					}
 				}
 			}
@@ -1313,7 +1365,10 @@ ShellRoot {
 				BarModule {
 					id: chevron
 					visible: bar.chevronShown
-					onClicked: bar.toggleOverflowMenu()
+					// Com o menu aberto, a janela dele cobre a barra: o
+					// clique fecha por fora e nao chega neste handler,
+					// entao aqui so existe "abrir".
+					onClicked: bar.openOverflowMenu()
 					Text {
 						text: "»"
 						color: root.fg
@@ -1388,6 +1443,12 @@ ShellRoot {
 							}
 						}
 					}
+				}
+
+				// TEMP TEST ONLY: spacer para forcar overflow no teste
+				Item {
+					width: 700
+					height: 1
 				}
 
 				// rede
@@ -1636,13 +1697,34 @@ ShellRoot {
 				screen: bar.screen
 				visible: bar.visible && (bar.menuOpen || bar.detailOpen)
 				exclusionMode: ExclusionMode.Ignore
+				// Overlay de tela cheia enquanto aberto: clique em
+				// qualquer lugar fora da caixa fecha. O grab do
+				// hyprland_focus_grab_v1 disparava "cleared" no proprio
+				// frame de abertura e fechava o menu na hora.
 				anchors {
 					top: true
 					left: true
 					right: true
+					bottom: true
 				}
 				color: "transparent"
-				implicitHeight: menuBox.height + 68
+
+				// Teclado so enquanto o menu existe: o Esc fecha a
+				// janela e, com ela, os cartoes de detalhe. Fora isso o
+				// foco volta para a janela ativa.
+				focusable: true
+				WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+
+				// O grab entrega o teclado a esta janela; o foco fica
+				// neste item para o Esc chegar ao handler.
+				Item {
+					anchors.fill: parent
+					focus: true
+					Keys.onEscapePressed: {
+						bar.closeMenu();
+					}
+				}
 
 				// Clique fora da caixa fecha. Cobre a barra tambem: o
 				// primeiro clique fecha o menu, como no macOS.
