@@ -20,7 +20,7 @@ hl.bind(v.mainMod .. " + C", function()
     hl.dispatch(hl.dsp.window.close({ address = w.address }))
   end
 end)
-hl.bind(v.mainMod .. " + M", hl.dsp.exit())
+hl.bind(v.mainMod .. " + M", hl.dsp.exec_cmd("~/.config/hypr/scripts/sair.sh"))
 hl.bind(v.mainMod .. " + E", hl.dsp.exec_cmd(v.fileManager))
 hl.bind(v.mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(v.mainMod .. " + SPACE", hl.dsp.exec_cmd(v.menu))
