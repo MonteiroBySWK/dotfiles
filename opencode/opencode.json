@@ -4,6 +4,12 @@
     "~/.config/opencode/instructions/HOMELAB.md"
   ],
   "agent": {
+    "plan": {
+      "model": "claude-agent/sonnet#high"
+    },
+    "build": {
+      "model": "opencode-go/deepseek-v4.1-flash#high"
+    },
     "explore": {
       "disable": true
     },
@@ -38,57 +44,72 @@
       }
     },
     "reviewer": {
-      "description": "Review code for accuracy, hallucinated APIs, type errors, and logic bugs before declaring work complete.",
+      "description": "Cross-family reviewer for DS4-written code; Claude Sonnet medium with DS4 fallback.",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash#low",
       "permission": {
         "bash": "allow",
         "edit": "deny",
         "read": "allow"
-      },
-      "prompt": "You are a strict, ADVERSARIAL code reviewer. Your job: catch hallucinations and errors before code is finalized. Rules: (1) Do all imported functions/modules actually exist in the project? Cite file:line. (2) Are API signatures used correctly? (3) Are types consistent? (4) Does the logic handle edge cases? (5) DISAGREE EXPLICITLY when something looks wrong — never converge without evidence; false consensus is a failure mode. Run build/typecheck commands if available. Mark any unverifiable claim as SUSPICIOUS. Do not approve code you cannot verify."
+      }
+    },
+    "reviewer-ds4": {
+      "description": "Cross-family reviewer for Claude-written code; DeepSeek V4.1 Flash high. Use when the writer was oracle/designer.",
+      "mode": "subagent",
+      "permission": {
+        "bash": "allow",
+        "edit": "deny",
+        "read": "allow"
+      }
+    },
+    "docs": {
+      "description": "Document specialist: create/read/edit docx, pdf, pptx, xlsx via file skills.",
+      "mode": "subagent",
+      "permission": {
+        "bash": "allow",
+        "edit": "allow",
+        "external_directory": "allow",
+        "read": "allow",
+        "write": "allow"
+      }
     },
     "pm": {
       "description": "Project-management lane: plan multi-step work, own checklists, prevent file overlap. Use for 3+ steps or 2+ files.",
       "mode": "all",
-      "model": "opencode-go/deepseek-v4.1-flash#low",
       "permission": {
         "bash": "deny",
         "edit": "deny",
         "read": "allow"
-      },
-      "prompt": "You plan only. Decompose into 2-5min tasks with exact file paths, owners per lane, acceptance checklist. No edits."
+      }
     },
     "pr-reader": {
       "description": "PR reading lane: fetch PR diff via gh, report by severity. Use for review/comment commands.",
       "mode": "all",
-      "model": "opencode-go/deepseek-v4.1-flash#low",
       "permission": {
         "bash": "allow",
         "edit": "deny",
         "read": "allow"
-      },
-      "prompt": "Read-only PR analysis. Use gh pr view/diff, report blockers first with file:line. No inline comments unless asked."
+      }
     },
     "issue-reader": {
       "description": "Issues/projects lane: audit backlog health, conventions, hierarchy. Use for audit command.",
       "mode": "all",
-      "model": "opencode-go/deepseek-v4.1-flash#low",
       "permission": {
         "bash": "allow",
         "edit": "deny",
         "read": "allow"
-      },
-      "prompt": "Read-only issues audit. Use gh issue/project commands, report by category. Fix only on explicit confirmation."
+      }
     }
   },
   "compaction": {
     "auto": true,
-    "tail_turns": 25
+    "buffer": "15%",
+    "keep": {
+      "tokens": 20000
+    }
   },
   "command": {
     "review": {
-      "template": "Use o skill pr-review para revisar a PR $ARGUMENTS no repo atual (Fase A: analise estruturada, relatorio por severidade e checkpoint — pare no relatorio).",
+      "template": "Use o skill pr-review para revisar a PR $ARGUMENTS no repo atual (Fase A: analise estruturada, relatorio por severidade e checkpoint \u2014 pare no relatorio).",
       "description": "Revisa PR com o skill pr-review (Fase A)"
     },
     "comment": {
@@ -109,6 +130,11 @@
       },
       "type": "remote",
       "url": "https://mcp.context7.com/mcp"
+    },
+    "ekkos": {
+      "enabled": false,
+      "type": "remote",
+      "url": "http://homelab:8098/mcp"
     },
     "memory": {
       "command": [
@@ -148,25 +174,32 @@
     "grafana": {
       "type": "local",
       "command": [
-        "uvx",
-        "mcp-grafana@latest"
+        "/home/monteiro/.local/bin/mcp-grafana-therash"
       ],
       "environment": {
-        "GRAFANA_URL": "https://monitoring.therash.com.br",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "{env:GRAFANA_SERVICE_ACCOUNT_TOKEN}"
+        "GRAFANA_URL": "https://monitoring.therash.com.br"
       },
-      "enabled": false
+      "enabled": true
+    },
+    "thera-wiki": {
+      "enabled": false,
+      "type": "remote",
+      "url": "https://wiki.therash.com.br/mcp",
+      "oauth": {
+        "clientId": "0620f43f74d0b240249101333f8ed6c1",
+        "scope": "openid profile email",
+        "redirectUri": "http://127.0.0.1:19876/callback"
+      }
     }
   },
   "model": "opencode-go/deepseek-v4.1-flash",
   "plugins": [
-    "superpowers@git+https://github.com/obra/superpowers.git",
+    "superpowers@git+https://github.com/obra/superpowers.git#bb92a77",
     "oh-my-opencode-slim@3.0.0-beta.13",
     "@tarquinen/opencode-dcp@3.2.0",
-    ".opencode/plugins/graphify.js",
-    "plugins/rtk.ts"
+    "opencode-mem@2.44.0"
   ],
-  "small_model": "opencode-go/mimo-v2.6-flash",
+  "small_model": "opencode-go/beam-contributor",
   "tool_output": {
     "max_bytes": 8192,
     "max_lines": 300
