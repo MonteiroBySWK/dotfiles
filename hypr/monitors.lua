@@ -2,10 +2,11 @@
   hypr/monitors.lua — configuração de monitores
   https://wiki.hypr.land/Configuring/Basics/Monitors/
 
-  Uma regra nomeada para o painel do notebook e uma catch-all. A catch-all
-  (output = "") é o que faz projetor e monitor emprestado funcionarem sem
-  editar este arquivo: qualquer saída que não caia em regra nomeada herda
-  ela. Não existe chave "fallback" em hl.monitor — o fallback é output vazio.
+  Duas regras nomeadas (painel do notebook e monitor externo) e uma
+  catch-all. A catch-all (output = "") é o que faz projetor e monitor
+  emprestado funcionarem sem editar este arquivo: qualquer saída que não
+  caia em regra nomeada herda ela. Não existe chave "fallback" em
+  hl.monitor — o fallback é output vazio.
 ]]
 
 -- Painel do notebook. mode "preferred" deixa o Hyprland escolher, em vez de
@@ -15,6 +16,18 @@ hl.monitor({
   output   = "eDP-1",
   mode     = "preferred",
   position = "auto",
+  scale    = 1,
+})
+
+-- Monitor externo RGT RGT1352 (21.7", 1920x1080). O EDID deste painel e
+-- quebrado: o timing preferido declarado e 1024x768 (e o DTD de tamanho
+-- fisico tambem aponta para 1024x768), enquanto o 1080p so aparece nos
+-- standard timings/CTA. Fixar o modo nativo evita cair no 1024x768 e
+-- dispensa o `hyprctl keyword monitor "HDMI-A-1,..."` manual a cada sessao.
+hl.monitor({
+  output   = "HDMI-A-1",
+  mode     = "1920x1080@60",
+  position = "-1920x0", -- a esquerda do painel do notebook (eDP-1 em 0x0)
   scale    = 1,
 })
 
