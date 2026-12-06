@@ -110,3 +110,6 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = tr
   -- hl.workspace_rule({ workspace = "w[tv1]", gapsout = 0, gapsin = 0 })
   -- hl.workspace_rule({ workspace = "f[1]",   gapsout = 0, gapsin = 0 })
 --]]
+
+-- Barra: navegacao por teclado (setas, Enter abre, Esc sai).
+hl.bind(v.mainMod .. " + F2", hl.dsp.exec_cmd("qs -c bar ipc call bar keyboard"))

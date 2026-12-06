@@ -63,6 +63,14 @@ ShellRoot {
 		function toggleDnd() {
 			root.toggleDnd();
 		}
+
+		function keyboard() {
+			root.toggleKbd();
+		}
+
+
+
+
 	}
 
 	IpcHandler {
@@ -209,6 +217,112 @@ ShellRoot {
 
 	function toggleDnd() {
 		Dnd.enabled = !Dnd.enabled;
+	}
+
+	// ------------------------------------------------------------------
+	// Navegacao por teclado (Super+F2). A barra captura o teclado so
+	// enquanto kbdMode esta ligado; setas andam, Enter abre, Esc sai.
+	// ------------------------------------------------------------------
+	property bool kbdMode: false
+	property int kbdIndex: 0
+
+	// Cada monitor tem a sua barra (Variants), entao a navegacao precisa
+	// ficar restrita ao monitor focado.
+	readonly property string focusedScreen: Hyprland.focusedMonitor
+		? Hyprland.focusedMonitor.name : ""
+
+	function onFocusedBar(win) {
+		return !root.focusedScreen
+			|| (win && win.screen && win.screen.name === root.focusedScreen);
+	}
+
+	// Barra do monitor focado: so ela recebe o teclado e a lista de
+	// modulos vem do contentItem dela (duas barras = dois monitores).
+	property var kbdBar: null
+
+	function kbdList() {
+		const b = root.kbdBar;
+		if (!b)
+			return [];
+		const out = [];
+		const pilha = [b.contentItem];
+		while (pilha.length > 0) {
+			const item = pilha.pop();
+			const filhos = item.children || [];
+			for (let i = 0; i < filhos.length; i++) {
+				const c = filhos[i];
+				if (c.label !== undefined && c.label !== "" && c.visible)
+					out.push(c);
+				pilha.push(c);
+			}
+		}
+		return out.sort((a, b) => a.sceneX() - b.sceneX());
+	}
+
+	function kbdRefocus() {
+		const l = root.kbdList();
+		for (const m of BarKbd.items)
+			m.kbdFocus = false;
+		if (!l.length)
+			return;
+		root.kbdIndex = Math.max(0, Math.min(root.kbdIndex, l.length - 1));
+		l[root.kbdIndex].kbdFocus = true;
+	}
+
+	function toggleKbd() {
+		root.kbdMode = !root.kbdMode;
+		if (!root.kbdMode)
+			root.kbdExit();
+	}
+
+	function kbdMove(delta) {
+		const l = root.kbdList();
+		if (!l.length)
+			return;
+		root.kbdIndex = (root.kbdIndex + delta + l.length) % l.length;
+		root.kbdRefocus();
+	}
+
+	function kbdActivate() {
+		const l = root.kbdList();
+		if (l.length)
+			l[root.kbdIndex].activate();
+		// O popup precisa do teclado: devolve o foco.
+		root.kbdExit();
+	}
+
+	function kbdExit() {
+		root.kbdMode = false;
+		for (const m of BarKbd.items)
+			m.kbdFocus = false;
+	}
+
+	// A barra do monitor focado se registra em kbdBar no onKbdModeChanged;
+	// o refoco espera esse registro.
+	Timer {
+		id: kbdFocusTimer
+		interval: 60
+		onTriggered: {
+			root.kbdIndex = 0;
+			root.kbdRefocus();
+		}
+	}
+
+	function kbdKey(event) {
+		if (!root.kbdMode)
+			return;
+		if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) {
+			root.kbdMove(-1);
+		} else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
+			root.kbdMove(1);
+		} else if (event.key === Qt.Key_Return || event.key === Qt.Key_Space) {
+			root.kbdActivate();
+		} else if (event.key === Qt.Key_Escape) {
+			root.kbdExit();
+		} else {
+			return;
+		}
+		event.accepted = true;
 	}
 
 	// ------------------------------------------------------------------
@@ -786,6 +900,22 @@ ShellRoot {
 			}
 			implicitHeight: root.barHeight
 			color: "transparent"
+			Connections {
+				target: root
+				function onKbdModeChanged() {
+					if (root.kbdMode && root.onFocusedBar(bar)) {
+						root.kbdBar = bar;
+						kbdFocusTimer.restart();
+					} else if (!root.kbdMode && root.kbdBar === bar) {
+						root.kbdBar = null;
+					}
+				}
+			}
+
+			focusable: root.kbdMode && root.onFocusedBar(bar)
+			WlrLayershell.keyboardFocus: root.kbdMode
+				&& root.onFocusedBar(bar)
+				? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
 			// Auto reserva a zona exclusiva a partir da altura
 			// implicita; em fullscreen revelado a barra sobrepoe.
@@ -1278,6 +1408,8 @@ ShellRoot {
 			Rectangle {
 				anchors.fill: parent
 				color: Theme.barBackground
+				focus: root.kbdMode
+				Keys.onPressed: (e) => root.kbdKey(e)
 				// MouseArea so de hover: NoButton deixa os cliques
 				// passarem para os modulos. HoverHandler nao recebia os
 				// eventos nesta layer surface.
@@ -1401,6 +1533,7 @@ ShellRoot {
 				// chevron do overflow, na borda esquerda do cluster
 				BarModule {
 					id: chevron
+					label: "Mais itens"
 					visible: bar.chevronShown
 					// Com o menu aberto, a janela dele cobre a barra: o
 					// clique fecha por fora e nao chega neste handler,
@@ -1491,6 +1624,7 @@ ShellRoot {
 				// rede
 				BarModule {
 					id: netModule
+					label: "Rede"
 					visible: !bar.hidden["network"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1515,6 +1649,7 @@ ShellRoot {
 				// volume
 				BarModule {
 					id: volumeModule
+					label: "Volume"
 					visible: !bar.hidden["volume"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1541,6 +1676,7 @@ ShellRoot {
 				// brilho
 				BarModule {
 					id: brightnessModule
+					label: "Brilho"
 					visible: !bar.hidden["brightness"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1566,6 +1702,7 @@ ShellRoot {
 				// bateria (verde enquanto carrega, como no macOS)
 				BarModule {
 					id: batteryModule
+					label: "Bateria"
 					visible: !bar.hidden["battery"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1596,6 +1733,7 @@ ShellRoot {
 				// bluetooth
 				BarModule {
 					id: bluetoothModule
+					label: "Bluetooth"
 					visible: !bar.hidden["bluetooth"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1618,6 +1756,7 @@ ShellRoot {
 				// notificacoes
 				BarModule {
 					id: notificationsModule
+					label: "Notificacoes"
 					visible: !bar.hidden["notifications"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1638,6 +1777,7 @@ ShellRoot {
 				// sysinfo
 				BarModule {
 					id: sysinfoModule
+					label: "Recursos"
 					visible: !bar.hidden["sysinfo"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1659,6 +1799,7 @@ ShellRoot {
 				// nightlight
 				BarModule {
 					id: nightlightModule
+					label: "Luz noturna"
 					visible: !bar.hidden["nightlight"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1682,6 +1823,7 @@ ShellRoot {
 				// TLP
 				BarModule {
 					id: tlpModule
+					label: "TLP"
 					visible: !bar.hidden["tlp"]
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
@@ -1704,6 +1846,7 @@ ShellRoot {
 				// relogio
 				BarModule {
 					id: clockModule
+					label: "Relogio"
 					onImplicitWidthChanged: bar.scheduleRecompute()
 					onClicked: (mouse) => {
 						bar.closeMenu();

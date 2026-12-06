@@ -13,7 +13,28 @@ Item {
 
 	default property alias content: moduleRow.data
 	property bool hovered: false
+	property bool kbdFocus: false
 	property color hoverColor: Theme.overlaySoft
+	// Rotulo para leitor de tela e para a navegacao por teclado. Modulo
+	// sem rotulo fica fora da navegacao (ex.: separador).
+	property string label: ""
+
+	Accessible.role: Accessible.Button
+	Accessible.name: mod.label
+	Accessible.description: mod.label
+
+	Component.onCompleted: BarKbd.items = BarKbd.items.concat([mod])
+	Component.onDestruction: BarKbd.items = BarKbd.items.filter(i => i !== mod)
+
+	function sceneX() {
+		return mod.mapToItem(null, 0, 0).x;
+	}
+
+	// Emite o clique sintetico com um mouse plausivel: os handlers que
+	// leem mouse.button continuam funcionando.
+	function activate() {
+		mod.clicked({ "button": Qt.LeftButton, "modifiers": Qt.NoModifier });
+	}
 
 	signal clicked(var mouse)
 	signal wheeled(var wheel)
@@ -28,6 +49,15 @@ Item {
 		anchors.fill: parent
 		radius: 4
 		color: mod.hovered ? mod.hoverColor : "transparent"
+	}
+
+	Rectangle {
+		anchors.fill: parent
+		radius: 4
+		color: "transparent"
+		visible: mod.kbdFocus
+		border.width: 2
+		border.color: Theme.accent
 	}
 
 	Row {
