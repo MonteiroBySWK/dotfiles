@@ -29,6 +29,13 @@ ShellRoot {
 	// Super+R alterna para a waybar escondendo a barra; o processo
 	// continua vivo para notificacoes/popups.
 	property bool barVisible: true
+	// Auto-hide em fullscreen: esconde a barra quando a janela focada
+	// esta em fullscreen e mostra de novo ao encostar no topo da tela.
+	property bool activeFullscreen: false
+	property bool revealed: false
+	readonly property bool barShown: root.barVisible
+		&& (!root.activeFullscreen || root.revealed)
+	readonly property bool barOverlay: root.activeFullscreen && root.revealed
 
 	IpcHandler {
 		target: "bar"
@@ -684,8 +691,10 @@ ShellRoot {
 					const d = JSON.parse(text);
 					root.activeClass = d.class || "";
 					root.activeTitleFallback = d.title || "";
+					root.activeFullscreen = (d.fullscreen || 0) !== 0;
 				} catch (e) {
 					root.activeClass = "";
+					root.activeFullscreen = false;
 				}
 			}
 		}
@@ -715,13 +724,15 @@ ShellRoot {
 	Component.onCompleted: root.refreshActiveClass()
 	onActiveTopChanged: root.refreshActiveClass()
 
-	// Sem toplevel conhecido, consulta o hyprctl a cada 2s. Para sozinho
-	// no primeiro activewindow que o Quickshell passar a rastrear.
+	// hyprctl e a fonte confiavel de classe, titulo e fullscreen: o
+	// activeToplevel do Quickshell fica nulo quando a barra reinicia no
+	// meio da sessao. 1,5s de um processo curto cobre tambem a troca de
+	// fullscreen, que nao muda o foco.
 	Timer {
-		interval: 2000
+		interval: 1500
 		repeat: true
 		triggeredOnStart: true
-		running: root.activeTop === null
+		running: true
 		onTriggered: root.refreshActiveClass()
 	}
 
@@ -755,7 +766,7 @@ ShellRoot {
 			required property var modelData
 
 			screen: modelData
-			visible: root.barVisible
+			visible: root.barShown
 			anchors {
 				top: true
 				left: true
@@ -764,8 +775,10 @@ ShellRoot {
 			implicitHeight: root.barHeight
 			color: "transparent"
 
-			// Auto reserva a zona exclusiva a partir da altura implicita
-			exclusionMode: ExclusionMode.Auto
+			// Auto reserva a zona exclusiva a partir da altura
+			// implicita; em fullscreen revelado a barra sobrepoe.
+			exclusionMode: root.barOverlay
+				? ExclusionMode.Ignore : ExclusionMode.Auto
 
 			// ------------------------------------------------------------------
 			// Overflow do cluster direito (estado local desta janela)
@@ -1253,6 +1266,18 @@ ShellRoot {
 			Rectangle {
 				anchors.fill: parent
 				color: Theme.barBackground
+				// MouseArea so de hover: NoButton deixa os cliques
+				// passarem para os modulos. HoverHandler nao recebia os
+				// eventos nesta layer surface.
+				MouseArea {
+					anchors.fill: parent
+					hoverEnabled: true
+					acceptedButtons: Qt.NoButton
+					onExited: {
+						if (root.activeFullscreen)
+							root.revealed = false;
+					}
+				}
 			}
 
 			// ---------------- esquerda: workspaces ----------------
@@ -1883,6 +1908,35 @@ ShellRoot {
 						}
 					}
 				}
+			}
+		}
+	}
+
+	// Faixa de 3px no topo: com a barra escondida em fullscreen, encostar
+	// o ponteiro aqui revela a barra.
+	Variants {
+		model: Quickshell.screens
+
+		delegate: PanelWindow {
+			required property var modelData
+
+			screen: modelData
+			visible: root.barVisible && root.activeFullscreen
+				&& !root.revealed
+			anchors {
+				top: true
+				left: true
+				right: true
+			}
+			implicitHeight: 3
+			color: "transparent"
+			exclusionMode: ExclusionMode.Ignore
+
+			MouseArea {
+				anchors.fill: parent
+				hoverEnabled: true
+				acceptedButtons: Qt.NoButton
+				onEntered: root.revealed = true
 			}
 		}
 	}
