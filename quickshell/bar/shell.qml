@@ -29,13 +29,87 @@ ShellRoot {
 	// Super+R alterna para a waybar escondendo a barra; o processo
 	// continua vivo para notificacoes/popups.
 	property bool barVisible: true
-	// Auto-hide em fullscreen: esconde a barra quando a janela focada
-	// esta em fullscreen e mostra de novo ao encostar no topo da tela.
-	property bool activeFullscreen: false
-	property bool revealed: false
-	readonly property bool barShown: root.barVisible
-		&& (!root.activeFullscreen || root.revealed)
-	readonly property bool barOverlay: root.activeFullscreen && root.revealed
+	// Auto-hide em fullscreen, POR MONITOR: o fullscreen de uma tela nao
+	// pode esconder (nem mostrar) a barra da outra.
+	property var fsScreens: []
+	property var monGeom: ({})
+	property var revealedScreens: ({})
+
+	function screenHasFs(name) {
+		return root.fsScreens.indexOf(name) >= 0;
+	}
+
+	function isRevealed(name) {
+		return root.revealedScreens[name] === true;
+	}
+
+	function setRevealed(name, v) {
+		if (root.revealedScreens[name] === v)
+			return;
+		const m = Object.assign({}, root.revealedScreens);
+		m[name] = v;
+		root.revealedScreens = m;
+	}
+
+	// Com uma tela em fullscreen, a barra dela aparece quando o ponteiro
+	// encosta na faixa da barra. Lemos a posicao do cursor por IPC: uma
+	// layer surface criada dinamicamente nao entregava hover aqui.
+	function checkCursor(txt) {
+		const parts = txt.trim().split(",");
+		if (parts.length < 2)
+			return;
+		const x = parseInt(parts[0], 10);
+		const y = parseInt(parts[1], 10);
+		if (isNaN(x) || isNaN(y))
+			return;
+		let nome = "";
+		for (const n in root.monGeom) {
+			const g = root.monGeom[n];
+			if (x >= g.x && x < g.x + g.w
+				&& y >= g.y && y < g.y + g.h) {
+				nome = n;
+				break;
+			}
+		}
+		if (nome === "" || root.fsScreens.indexOf(nome) < 0)
+			return;
+		const g = root.monGeom[nome];
+		root.setRevealed(nome, (y - g.y) <= root.barHeight);
+	}
+
+	// clients + monitors dizem, por tela, se a workspace ativa tem uma
+	// janela em fullscreen. O activewindow sozinho so reflete o foco.
+	function parseFs(out) {
+		try {
+			const a = out.indexOf("@@");
+			if (a < 0)
+				return;
+			const clients = JSON.parse(out.slice(0, a));
+			const monitors = JSON.parse(out.slice(a + 2));
+			const active = {};
+			for (const m of monitors)
+				active[m.id] = m.activeWorkspace ? m.activeWorkspace.id : -1;
+			const fs = [];
+			for (const c of clients) {
+				if (!c.mapped || c.hidden)
+					continue;
+				if ((c.fullscreen || 0) === 0)
+					continue;
+				if (!c.workspace || c.workspace.id !== active[c.monitor])
+					continue;
+				const m = monitors.find(x => x.id === c.monitor);
+				if (m && fs.indexOf(m.name) < 0)
+					fs.push(m.name);
+			}
+			const geo = {};
+			for (const m of monitors)
+				geo[m.name] = { x: m.x, y: m.y, w: m.width, h: m.height };
+			root.monGeom = geo;
+			root.fsScreens = fs;
+		} catch (e) {
+			// estado anterior fica valendo
+		}
+	}
 
 	IpcHandler {
 		target: "bar"
@@ -817,10 +891,8 @@ ShellRoot {
 					const d = JSON.parse(text);
 					root.activeClass = d.class || "";
 					root.activeTitleFallback = d.title || "";
-					root.activeFullscreen = (d.fullscreen || 0) !== 0;
 				} catch (e) {
 					root.activeClass = "";
-					root.activeFullscreen = false;
 				}
 			}
 		}
@@ -859,7 +931,41 @@ ShellRoot {
 		repeat: true
 		triggeredOnStart: true
 		running: true
-		onTriggered: root.refreshActiveClass()
+		onTriggered: {
+			root.refreshActiveClass();
+			if (!fsProc.running)
+				fsProc.running = true;
+		}
+	}
+
+	Process {
+		id: fsProc
+		command: ["/bin/sh", "-c",
+			"hyprctl -j clients; echo @@; hyprctl -j monitors"]
+		stdout: StdioCollector {
+			id: fsOut
+			onStreamFinished: root.parseFs(fsOut.text)
+		}
+	}
+
+	// So roda enquanto alguma tela esta em fullscreen.
+	Timer {
+		interval: 250
+		repeat: true
+		running: root.fsScreens.length > 0
+		onTriggered: {
+			if (!cursorProc.running)
+				cursorProc.running = true;
+		}
+	}
+
+	Process {
+		id: cursorProc
+		command: ["hyprctl", "cursorpos"]
+		stdout: StdioCollector {
+			id: cursorOut
+			onStreamFinished: root.checkCursor(cursorOut.text)
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -892,7 +998,9 @@ ShellRoot {
 			required property var modelData
 
 			screen: modelData
-			visible: root.barShown
+			readonly property bool hasFs: root.screenHasFs(screen.name)
+			readonly property bool revealed: root.isRevealed(screen.name)
+			visible: root.barVisible && (!bar.hasFs || bar.revealed)
 			anchors {
 				top: true
 				left: true
@@ -919,7 +1027,7 @@ ShellRoot {
 
 			// Auto reserva a zona exclusiva a partir da altura
 			// implicita; em fullscreen revelado a barra sobrepoe.
-			exclusionMode: root.barOverlay
+			exclusionMode: (bar.hasFs && bar.revealed)
 				? ExclusionMode.Ignore : ExclusionMode.Auto
 
 			// ------------------------------------------------------------------
@@ -1418,8 +1526,8 @@ ShellRoot {
 					hoverEnabled: true
 					acceptedButtons: Qt.NoButton
 					onExited: {
-						if (root.activeFullscreen)
-							root.revealed = false;
+						if (bar.hasFs)
+							root.setRevealed(bar.screen.name, false);
 					}
 				}
 			}
@@ -2063,35 +2171,6 @@ ShellRoot {
 						}
 					}
 				}
-			}
-		}
-	}
-
-	// Faixa de 3px no topo: com a barra escondida em fullscreen, encostar
-	// o ponteiro aqui revela a barra.
-	Variants {
-		model: Quickshell.screens
-
-		delegate: PanelWindow {
-			required property var modelData
-
-			screen: modelData
-			visible: root.barVisible && root.activeFullscreen
-				&& !root.revealed
-			anchors {
-				top: true
-				left: true
-				right: true
-			}
-			implicitHeight: 3
-			color: "transparent"
-			exclusionMode: ExclusionMode.Ignore
-
-			MouseArea {
-				anchors.fill: parent
-				hoverEnabled: true
-				acceptedButtons: Qt.NoButton
-				onEntered: root.revealed = true
 			}
 		}
 	}
