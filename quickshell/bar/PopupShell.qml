@@ -327,6 +327,8 @@ Scope {
 	// cada reavaliacao, virar o mes mudaria o dia de referencia junto.
 	property int calYear: 0
 	property int calMonth: 0
+	// Aba do hub do relogio: 0 calendario, 1 notificacoes.
+	property int calTab: 0
 
 	function calToday() {
 		const d = new Date();
@@ -966,6 +968,7 @@ Scope {
 			root.openCalendar(x);
 		}
 
+
 		function showResources(x: int): void {
 			root.openResources(x);
 		}
@@ -1026,6 +1029,7 @@ Scope {
 		const agora = new Date();
 		root.calYear = agora.getFullYear();
 		root.calMonth = agora.getMonth();
+		root.calTab = 0;
 		hideTimer.restart();
 	}
 
@@ -1951,7 +1955,47 @@ Scope {
 				anchors.margins: 14
 				spacing: 8
 
+				// Abas: o relogio e o hub de calendario + notificacoes,
+				// como o Notification Center do macOS.
 				RowLayout {
+					Layout.fillWidth: true
+					spacing: 6
+
+					Repeater {
+						model: [["Calendario", 0], ["Notificacoes", 1]]
+
+						delegate: Rectangle {
+							required property var modelData
+							Layout.fillWidth: true
+							implicitHeight: 24
+							radius: 12
+							color: root.calTab === modelData[1]
+								? Theme.accent : Theme.overlaySoft
+
+							Text {
+								anchors.centerIn: parent
+								text: modelData[0]
+								color: root.calTab === modelData[1]
+									? Theme.accentText : Theme.text
+								font.pixelSize: 11
+								font.family: "JetBrainsMono Nerd Font"
+							}
+
+							MouseArea {
+								anchors.fill: parent
+								cursorShape: Qt.PointingHandCursor
+								onClicked: {
+									root.calTab = modelData[1];
+									hideTimer.restart();
+								}
+							}
+						}
+					}
+				}
+
+				RowLayout {
+					id: calNav
+					visible: root.calTab === 0
 					Layout.fillWidth: true
 
 					Text {
@@ -1992,6 +2036,7 @@ Scope {
 
 				// Cabecalho dos dias da semana. A grade comeca na segunda.
 				RowLayout {
+					visible: root.calTab === 0
 					Layout.fillWidth: true
 					Repeater {
 						model: ["seg", "ter", "qua", "qui", "sex", "sab", "dom"]
@@ -2008,6 +2053,7 @@ Scope {
 				}
 
 				GridLayout {
+					visible: root.calTab === 0
 					columns: 7
 					columnSpacing: 0
 					rowSpacing: 2
@@ -2061,6 +2107,60 @@ Scope {
 							}
 						}
 					}
+					}
+				}
+
+				Text {
+					visible: root.calTab === 1 && notifModel.count === 0
+					Layout.fillWidth: true
+					Layout.fillHeight: true
+					horizontalAlignment: Text.AlignHCenter
+					verticalAlignment: Text.AlignVCenter
+					text: "Sem notificacoes"
+					color: Theme.textMuted
+					font.pixelSize: 12
+					font.family: "JetBrainsMono Nerd Font"
+				}
+
+				ListView {
+					id: hubNotif
+					visible: root.calTab === 1
+					Layout.fillWidth: true
+					Layout.fillHeight: true
+					clip: true
+					spacing: 6
+					model: notifModel
+
+					delegate: Rectangle {
+						id: hubRow
+						required property string appName
+						required property string summary
+						width: ListView.view.width
+						height: 46
+						radius: 8
+						color: Theme.surface
+
+						Column {
+							anchors.fill: parent
+							anchors.margins: 8
+							spacing: 2
+
+							Text {
+								text: hubRow.appName
+								color: Theme.textMuted
+								font.pixelSize: 9
+								font.family: "JetBrainsMono Nerd Font"
+							}
+
+							Text {
+								width: parent.width
+								text: hubRow.summary
+								color: Theme.text
+								font.pixelSize: 12
+								elide: Text.ElideRight
+								font.family: "JetBrainsMono Nerd Font"
+							}
+						}
 					}
 				}
 			}
