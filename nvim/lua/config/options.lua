@@ -15,3 +15,9 @@ vim.opt.expandtab = true
 
 -- Desativa o harper-ls (corretor de gramatica ruidoso).
 vim.lsp.enable("harper_ls", false)
+
+-- .md editado pelo opencode (no browser) recarrega sozinho.
+vim.o.autoread = true
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
+  command = "checktime",
+})
