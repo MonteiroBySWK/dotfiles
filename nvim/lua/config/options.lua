@@ -21,3 +21,14 @@ vim.o.autoread = true
 vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
   command = "checktime",
 })
+
+-- Spell em codigo: so comentarios e strings (via @spell acima).
+-- Documentacao (.md, .typ, .txt, gitcommit) ja tem spell pelo autocmd
+-- do LazyVim (wrap_spell).
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = { "go", "rust" },
+  callback = function()
+    vim.opt_local.spell = true
+    vim.opt_local.spelllang = { "en" }
+  end,
+})
