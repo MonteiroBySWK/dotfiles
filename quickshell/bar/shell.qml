@@ -1723,12 +1723,6 @@ ShellRoot {
 					}
 				}
 
-				// TEMP TEST ONLY: spacer para forcar overflow no teste
-				Item {
-					width: 700
-					height: 1
-				}
-
 				// rede
 				BarModule {
 					id: netModule
