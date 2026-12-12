@@ -55,6 +55,13 @@ end
 hl.bind(v.mainMod .. " + S", hl.dsp.workspace.toggle_special("magic"))
 hl.bind(v.mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:magic" }))
 
+-- Workspace especial dos AGENTES (janelas abertas por agentes de IA).
+-- Fica oculto por padrão para nunca cobrir o trabalho do usuário.
+-- Alterna a visibilidade com SUPER + ALT + A.
+hl.bind(v.mainMod .. " + ALT + A", hl.dsp.workspace.toggle_special("agents"))
+hl.bind(v.mainMod .. " + ALT + SHIFT + A",
+  hl.dsp.window.move({ workspace = "special:agents" }))
+
 -- Navegar workspaces com mainMod + scroll (so no monitor atual; e+/-1
 -- atravessava todos os monitores)
 hl.bind(v.mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "m+1" }))
