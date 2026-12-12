@@ -171,6 +171,19 @@ Regras duras de código:
 
 **Compression leak:** o `compress` às vezes deixa texto solto no fim. Mitigação: comprimir faixas de mensagens inteiras (startId/endId em limites de mensagem), verificar que o resumo não contém conteúdo bruto residual, e revisar a saída antes de seguir. DCP (`@tarquinen/opencode-dcp`) poda separadamente — não duplicar.
 
+**Janelas gráficas (Hyprland):** agentes NUNCA abrem janela no workspace atual do usuário. O Hyprland adota automaticamente qualquer janela lançada de uma shell do OpenCode:
+
+- A sessão exporta `AGENT_WINDOW=1` (via `~/.zshenv`, condicionado a `OPENCODE=1`); o hook `window.open` em `hypr/window_rules.lua` lê o `/proc/<pid>/environ` da árvore e move a janela para `special:agents` com `follow=false`.
+- **Não é preciso regra por app.** Qualquer binário que a sessão rodar (inclusive `cargo run`, `./target/debug/x`, `npm run dev`) cai no workspace especial, oculto e sem roubar foco.
+- Escape hatch: prefixe `AGENT_WINDOW=0` para a janela ficar na workspace atual (ex.: quando o usuário pedir para ver).
+- O usuário inspeciona com `SUPER + ALT + A` (toggle do `special:agents`).
+- Use `agent-window` só quando precisar de comportamento explícito: `-f` (trazer para frente), `-w <nome>` (outro special, ex.: `agents2`), `-t` (toggle).
+- Faixa numerada não é segura: `m+1`/`m-1` alcança qualquer workspace numerada. Prefira `special:*`.
+- Exceção: se o usuário pedir explicitamente para ver a janela agora, use `agent-window -f`.
+- Não usar `hyprctl dispatch exec "[workspace N silent] app"`: no Hyprland 0.57 `dispatch` avalia Lua (a forma antiga vira erro de sintaxe) e, desde a 0.53, apps Electron/Chromium e apps já em execução ignoram a regra de exec.
+- O `agent-window` lança via `hl.dsp.exec_cmd` e move a janela nova com `hl.dsp.window.move({ workspace = ..., window = "address:0x...", follow = false })`. `window=` é o que seleciona a janela sem focá-la; `address=` é ignorado e age na janela ativa (foi o que já causou janela pulando de workspace).
+- O helper só move janela com address E pid novos. Se o snapshot inicial falhar, aborta sem mover nada. Nunca mover janela que já existia.
+
 **Agent model mapping (Claude + DS4, 2026-12-01):** orchestrator `opencode-go/deepseek-v4.1-flash` high (skills/mcps []), oracle `claude-agent/sonnet` high → DS4 high, designer `claude-agent/sonnet` medium → DS4 high, librarian `claude-agent/haiku` low → DS4 low, vision `claude-agent/haiku` low → `opencode-go/gpt-5.6-luna` low, docs `claude-agent/haiku` medium, fixer `opencode-go/deepseek-v4.1-flash` high, explorer/observer `opencode-go/mimo-v2.6-flash`, reviewer `claude-agent/sonnet` medium → DS4 high (para código DS4), reviewer-ds4 `opencode-go/deepseek-v4.1-flash` high (para código Claude), pm/pr-reader/issue-reader `opencode-go/deepseek-v4.1-flash` low, small_model `opencode-go/mimo-v2.6-flash`. Claude Agent usa o login Claude Code; limite de 5h cai no DS4. DeepSeek V4.1 Flash tem variants `low`/`high`/`max` (sem `medium`); use `high` para qualidade, `low` para economia, nunca `max` por padrão. Free models (beam-contributor, iceman-free, seaglass, hy4-flash-free) são $0 e servem de fallback. Contributor treina com dados — não usar para código proprietário sensível.
 
 Use agents explicitly: `@oracle review this architecture` or `@explorer find the auth logic`.

@@ -5,21 +5,28 @@
   // DCP — Dynamic Context Pruning Configuration
   // ============================================
 
-  // Use percentage of model's actual context window instead of fixed token count
+  // Silencia o bloco <dcp-system-reminder> no chat: ele só aparece quando o
+  // contexto passa de minContextLimit E depois de iterationNudgeThreshold
+  // mensagens. Sem isso, o lembrete entra a cada conversa longa.
+  "pruneNotification": "toast",
+  "pruneNotificationType": "toast",
+
   "compress": {
-    "maxContextLimit": "85%",
-    "minContextLimit": "45%",
-    "nudgeFrequency": 20,
-    "showCompression": true,
+    // 85%/45% disparava lembrete cedo demais. Mantém o compress disponível,
+    // mas só cutuca perto do limite real.
+    "maxContextLimit": "90%",
+    "minContextLimit": "80%",
+    // Sem nudges repetidos: 999 na prática desliga o empurrão por frequência.
+    "nudgeFrequency": 999,
+    // Desliga o lembrete por iteração (era 15 mensagens).
+    "iterationNudgeThreshold": 100000,
+    "showCompression": false,
     "protectTags": true,
     "protectUserMessages": true,
     "permission": "allow"
   },
 
-  // Disable purgeErrors — it removes errored tool inputs after 4 turns,
-  // which causes the model to lose context about what went wrong.
-  // Disable deduplication — it merges similar tool calls but can remove
-  // meaningfully different invocations.
+  // purgeErrors/deduplication seguem desligados: removiam contexto útil.
   "strategies": {
     "purgeErrors": {
       "enabled": false
