@@ -1,0 +1,15 @@
+[Unit]
+Description=Push OpenCode DB to homelab on shutdown
+DefaultDependencies=no
+Before=shutdown.target
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/opencode-db-switch push
+TimeoutStartSec=1800
+RemainAfterExit=yes
+
+[Install]
+WantedBy=shutdown.target

@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# agent-window — abre um app gráfico SEM invadir o workspace do usuário.
+#
+# Uso:
+#   agent-window <comando...>          # vai para special:agents (oculto)
+#   agent-window -w 9 <comando...>     # vai para o workspace 9 (silencioso)
+#   agent-window -f <comando...>       # leva o foco junto (mostra o app)
+#   agent-window -t                    # alterna a visibilidade de special:agents
+#
+# Hyprland 0.57+: `hyprctl dispatch` avalia Lua (hl.dsp.*). A forma clássica
+# `hyprctl dispatch exec "[workspace N silent] app"` virou erro de sintaxe e,
+# desde a 0.53, apps Electron/Chromium e apps já em execução ignoram a regra
+# de exec de qualquer jeito. Este script lança via Lua e move a janela NOVA
+# com hl.dsp.window.move({ address = ... }), que não muda o foco do usuário.
+set -euo pipefail
+
+WS="${AGENT_WS:-special:agents}"
+FOCUS=0
+TOGGLE=0
+ARGS=()
+
+usage() {
+  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+  exit "${1:-1}"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -w|--workspace) WS="${2:?falta o workspace}"; shift 2 ;;
+    -f|--focus)     FOCUS=1; shift ;;
+    -t|--toggle)    TOGGLE=1; shift ;;
+    -h|--help)      usage 0 ;;
+    --)             shift; ARGS=("$@"); break ;;
+    *)              ARGS=("$@"); break ;;
+  esac
+done
+
+# "agents"/"agents-2" viram special:agents/special:agents-2; número continua número.
+if [[ "$WS" =~ ^[0-9]+$ ]]; then
+  echo "agent-window: aviso: workspace numerada entra no fluxo do usuário (m+1/m-1 alcança). Prefira special:<nome>." >&2
+elif [[ "$WS" != special:* ]]; then
+  WS="special:$WS"
+fi
+
+# Descobre a instância quando o shell do agente não herdou a env do compositor.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || [[ ! -S "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]]; then
+  for d in "$XDG_RUNTIME_DIR"/hypr/*/; do
+    [[ -S "$d/.socket.sock" ]] || continue
+    export HYPRLAND_INSTANCE_SIGNATURE="$(basename "$d")"
+    break
+  done
+fi
+
+if ! hyprctl version >/dev/null 2>&1; then
+  echo "agent-window: Hyprland inacessível (nada em $XDG_RUNTIME_DIR/hypr)" >&2
+  exit 3
+fi
+
+lua_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/ }"
+  printf '%s' "$s"
+}
+
+if [[ "$TOGGLE" == 1 ]]; then
+  hyprctl dispatch "hl.dsp.workspace.toggle_special(\"${WS#special:}\")" >/dev/null
+  exit 0
+fi
+
+[[ ${#ARGS[@]} -gt 0 ]] || usage 1
+
+# Snapshot SEM travas: se falhar ou vier vazio, ABORTA. (Um snapshot vazio já
+# moveu janelas do usuário uma vez — nunca mais.)
+before_json="$(hyprctl clients -j 2>/dev/null)" || true
+if [[ -z "$before_json" ]] || ! jq -e 'type=="array"' >/dev/null 2>&1 <<<"$before_json"; then
+  echo "agent-window: não consegui listar as janelas atuais; abortando para não mover nada." >&2
+  exit 4
+fi
+before_addrs="$(jq -r '.[].address' <<<"$before_json" | sort)"
+before_pids="$(jq -r '.[].pid' <<<"$before_json" | sort -u)"
+[[ -n "$before_addrs" ]] || { echo "agent-window: snapshot vazio; abortando." >&2; exit 4; }
+
+cmd="$(lua_escape "${ARGS[*]}")"
+hyprctl dispatch "hl.dsp.exec_cmd(\"$cmd\")" >/dev/null
+
+# Em 0.57 move seleciona a janela por "window = address:0x..." e não muda o
+# foco (diferente de address=, que é ignorado e age na janela ativa).
+move_window() { hyprctl dispatch "hl.dsp.window.move({ workspace = \"$WS\", window = \"address:$1\", follow = $2 })" >/dev/null 2>&1 || true; }
+
+window_ws() {
+  hyprctl clients -j | jq -r --arg a "$1" '.[] | select(.address == $a) | .workspace.name // (.workspace.id|tostring)' 2>/dev/null | head -1
+}
+
+# Só considera janela nova a que tem address novo E pid novo (processo que
+# nós acabamos de lançar). Janela nova de app já rodando (Firefox, etc.) é
+# ignorada de propósito: nunca mexemos no que já era do usuário.
+new_windows() {
+  local now_json now_addrs now_pids a p
+  now_json="$(hyprctl clients -j 2>/dev/null)" || return 0
+  [[ -n "$now_json" ]] || return 0
+  now_addrs="$(jq -r '.[].address' <<<"$now_json" | sort)"
+  now_pids="$(jq -r '.[].pid' <<<"$now_json" | sort -u)"
+  for a in $(comm -13 <(printf '%s\n' "$before_addrs") <(printf '%s\n' "$now_addrs")); do
+    p="$(jq -r --arg a "$a" '.[]|select(.address==$a)|.pid' <<<"$now_json" | head -1)"
+    grep -qx "$p" <<<"$before_pids" && continue
+    printf '%s\n' "$a"
+  done
+}
+
+for _ in $(seq 1 24); do
+  sleep 0.15
+  new="$(new_windows)"
+  if [[ -n "${new//[$'\n']/}" ]]; then
+    follow=false; [[ "$FOCUS" == 1 ]] && follow=true
+    while read -r addr; do
+      [[ -n "$addr" ]] || continue
+      move_window "$addr" "$follow"
+    done <<< "$new"
+    sleep 0.3
+    while read -r addr; do
+      [[ -n "$addr" ]] || continue
+      if [[ "$(window_ws "$addr")" != "$WS" ]]; then
+        move_window "$addr" "$follow"
+      fi
+    done <<< "$new"
+    sleep 0.3
+    while read -r addr; do
+      [[ -n "$addr" ]] || continue
+      if [[ "$(window_ws "$addr")" != "$WS" ]]; then
+        echo "agent-window: aviso: janela $addr não foi para '$WS' (está em '$(window_ws "$addr")')." >&2
+      fi
+    done <<< "$new"
+    [[ "$FOCUS" == 1 ]] && hyprctl dispatch "hl.dsp.focus({ workspace = \"$WS\" })" >/dev/null 2>&1 || true
+    printf '%s\n' "$new"
+    exit 0
+  fi
+done
+
+echo "agent-window: nenhuma janela nova detectada (app falhou? já estava rodando?)" >&2
+exit 2

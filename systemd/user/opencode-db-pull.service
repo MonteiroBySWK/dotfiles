@@ -1,0 +1,14 @@
+[Unit]
+Description=Pull OpenCode DB from homelab on boot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=AGENT_WINDOW=1
+Type=oneshot
+ExecStart=%h/.local/bin/opencode-db-switch pull
+TimeoutStartSec=1800
+RemainAfterExit=yes
+
+[Install]
+WantedBy=default.target
