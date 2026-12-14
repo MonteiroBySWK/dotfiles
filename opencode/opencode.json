@@ -192,14 +192,14 @@
       }
     }
   },
-  "model": "opencode-go/deepseek-v4.1-flash",
+  "model": "opencode-go/deepseek-v4.1-flash#low",
   "plugins": [
     "superpowers@git+https://github.com/obra/superpowers.git#bb92a77",
     "oh-my-opencode-slim@3.0.0-beta.13",
     "@tarquinen/opencode-dcp@3.2.0",
     "opencode-mem@2.44.0"
   ],
-  "small_model": "opencode-go/beam-contributor",
+  "small_model": "opencode-go/mimo-v2.6-flash",
   "tool_output": {
     "max_bytes": 8192,
     "max_lines": 300
